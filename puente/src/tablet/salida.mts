@@ -48,6 +48,8 @@ export class SalidaVideo {
   private salteando = false
   private ultimoRefresco = 0
   private cerrada = false
+  private salteos = 0
+  private espera = 0
 
   constructor(op: { canal: RTCDataChannel; fluida: Fuente; nitida: Fuente; alCambiar: (q: Calidad | null, ancho: number, alto: number) => void }) {
     this.canal = op.canal
@@ -79,6 +81,13 @@ export class SalidaVideo {
     if (!this.calidad || t - this.ultimoRefresco < ENTRE_REFRESCOS_MS) return
     this.ultimoRefresco = t
     this.mandarGrupo(this.calidad)
+  }
+
+  /** Desde la última vez que se preguntó: cuántas veces hubo que saltear y lo más que hubo esperando salir. */
+  salud(): { salteos: number; espera: number } {
+    const r = { salteos: this.salteos, espera: this.espera }
+    this.salteos = this.espera = 0
+    return r
   }
 
   cerrar(): void {
@@ -123,11 +132,13 @@ export class SalidaVideo {
 
   private mandar(q: Calidad, c: Cuadro, alDia: boolean): void {
     if (this.canal.readyState !== 'open') return
+    this.espera = Math.max(this.espera, this.canal.bufferedAmount)
     if (this.salteando) {
       if (!c.clave || this.canal.bufferedAmount > PARA_VOLVER) return
       this.salteando = false
     } else if (!alDia && this.canal.bufferedAmount > TOPE_EN_ESPERA[q]) {
       this.salteando = true
+      this.salteos++
       return
     }
     for (const p of partirCuadro(conInicios(c, this.fuentes[q]), { clave: c.clave, nitida: q === 'nitida', alDia, ts: c.ts })) this.canal.send(p)

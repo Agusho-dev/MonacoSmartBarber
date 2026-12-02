@@ -34,6 +34,22 @@ export interface EstadoDeTablet {
 
 const DIA_MS = 24 * 3600_000
 
+/** Lo más que se trabó esta página desde el último latido (ms): si es mucho, la tablet no da abasto. */
+let traba = 0
+let pulso = performance.now()
+setInterval(() => {
+  const t = performance.now()
+  traba = Math.max(traba, t - pulso - 200)
+  pulso = t
+}, 200)
+
+/** Para saber desde lejos qué pasa en esta tablet. Queda en la base, en `monitoreo_puentes.equipo`. */
+function salud(): string {
+  const s = { visible: document.visibilityState === 'visible', traba: Math.round(traba), huecos: [...(puente?.camaras.values() ?? [])].map((c) => c.fluida.peorHueco()), miran: puente?.saludes.slice(0, 4) ?? [] }
+  traba = 0
+  return JSON.stringify(s)
+}
+
 let guardado: Guardado | null = null
 let puente: Puente | null = null
 let vinculando = false
@@ -77,7 +93,7 @@ function arrancar(): void {
     servidor: location.origin,
     credencial: guardado,
     alLatir: contar,
-    masDelEquipo: () => ({ app: aparato.app, bateria: aparato.exceptuada ? 'libre' : 'limitada' }),
+    masDelEquipo: () => ({ app: aparato.app, bateria: aparato.exceptuada ? 'libre' : 'limitada', salud: salud() }),
     alActualizar: async (p) => {
       log(`Hay otra versión (${p.version}): se recarga.`)
       location.reload()

@@ -178,12 +178,14 @@ export class ConexionLocal {
     this.decir({ t: 'ver', c, q })
   }
   mover(c: string, x: number, y: number): void {
+    this.lectores.get(c)?.apurar()
     this.decir({ t: 'mover', c, x: limitar(x), y: limitar(y) })
   }
   parar(c: string): void {
     this.decir({ t: 'parar', c })
   }
   paso(c: string, x: number, y: number): void {
+    this.lectores.get(c)?.apurar()
     this.decir({ t: 'paso', c, x: limitar(x), y: limitar(y) })
   }
   irA(c: string, p: string): void {
@@ -514,7 +516,9 @@ export class ConexionLocal {
     const pc = this.pc
     if (!pc) return
     // «Sigo acá»: sin esto, el puente suelta la conexión a los pocos segundos.
-    this.decir({ t: 'latido', n: Math.round(performance.now()) })
+    const ritmos = [...this.lectores.values()].map((l) => l.ritmo())
+    const ritmo = ritmos.length ? { colchon: Math.max(...ritmos.map((r) => r.colchon)), tarde: ritmos.reduce((n, r) => n + r.tarde, 0) } : {}
+    this.decir({ t: 'latido', n: Math.round(performance.now()), ...ritmo })
     const informe = await pc.getStats().catch(() => null)
     if (!informe || this.pc !== pc) return
     let bytes = 0

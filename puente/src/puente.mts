@@ -12,7 +12,7 @@
 import type { RTCIceServer } from 'werift'
 import { buscarEnElLocal, marcaDe, mudanzas, preguntarA } from './buscador.mts'
 import { Camara, type ConfigCamara } from './camara.mts'
-import { Espectador, type PermisosDelEspectador } from './espectador.mts'
+import { Espectador, type ContratoEspectador, type PermisosDelEspectador } from './espectador.mts'
 import { esDireccionDelLocal } from '../../src/lib/monitoreo/direccion.ts'
 import type { Orden, PermisoDeCamara } from '../../src/lib/monitoreo/firma.ts'
 import { buscarCamaras } from './onvif.mts'
@@ -229,6 +229,12 @@ export class Puente {
     let n = 0
     for (const s of this.sesiones.values()) n += s.espectadores.size
     return n
+  }
+
+  /** Cómo le va a cada uno que está mirando. */
+  get saludes(): Record<string, string | number>[] {
+    const todos: ContratoEspectador[] = [...this.sesiones.values()].flatMap((s) => [...s.espectadores.values()])
+    return todos.flatMap((e) => (e.salud ? [e.salud()] : []))
   }
 
   get situacion(): Situacion {

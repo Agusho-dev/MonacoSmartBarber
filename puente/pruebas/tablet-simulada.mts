@@ -6,6 +6,7 @@
 //   node pruebas/tablet-simulada.mts --panel http://localhost:3000 --codigo ABCDEFGH
 //
 // Sin código, usa lo que quedó vinculado la vez anterior (--guardado archivo).
+// --tandas 300: lo que mandan las cámaras le llega junto cada 300 ms, como por un wifi cargado.
 // =============================================================================
 
 import dgram from 'node:dgram'
@@ -16,7 +17,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { abrirChrome, dormir } from './cdp.mts'
 
-const { values: op } = parseArgs({ options: { panel: { type: 'string', default: 'http://localhost:3000' }, codigo: { type: 'string' }, guardado: { type: 'string', default: join(os.tmpdir(), 'tablet-simulada.json') } } })
+const { values: op } = parseArgs({ options: { panel: { type: 'string', default: 'http://localhost:3000' }, codigo: { type: 'string' }, tandas: { type: 'string', default: '0' }, guardado: { type: 'string', default: join(os.tmpdir(), 'tablet-simulada.json') } } })
 
 // Con la dirección a la vista, como hace Chrome en Android.
 const p = await abrirChrome({ extra: ['--disable-features=WebRtcHideLocalIpsWithMdns'] })
@@ -41,7 +42,14 @@ function atender(m: Pedido): void {
         clearTimeout(reloj)
         avisar({ t: 'conectado', id: m.id })
       })
-      s.on('data', (d) => aLaPagina(String.fromCharCode(1, m.id) + d.toString('latin1')))
+      const recibido: Buffer[] = []
+      const soltar = () => recibido.length && aLaPagina(String.fromCharCode(1, m.id) + Buffer.concat(recibido.splice(0)).toString('latin1'))
+      const tanda = Number(op.tandas) ? setInterval(soltar, Number(op.tandas)) : null
+      s.on('data', (d) => {
+        recibido.push(d)
+        if (!tanda) soltar()
+      })
+      s.on('close', () => tanda && clearInterval(tanda))
       s.on('error', (e: NodeJS.ErrnoException) => {
         clearTimeout(reloj)
         if (conexiones.delete(m.id)) avisar({ t: conectado ? 'cerrado' : 'error', id: m.id, codigo: e.code })

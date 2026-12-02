@@ -86,6 +86,8 @@ export interface ContratoEspectador {
   cambiarPermisos: (p: PermisosDelEspectador) => void
   avisarEstado: () => void
   cerrar: () => void
+  /** Cómo le va (sólo una tablet): viaja en el latido, para diagnosticar a distancia. */
+  salud?: () => Record<string, string | number>
 }
 
 /** Sin conectar en este tiempo, se abandona (el navegador reintenta). */

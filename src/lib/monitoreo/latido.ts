@@ -54,6 +54,7 @@ export const CuerpoLatido = z.object({
         // Sólo una tablet.
         ...(e.app ? { app: t(e.app, 20) } : {}),
         ...(e.bateria ? { bateria: t(e.bateria, 12) } : {}),
+        ...(e.salud ? { salud: t(e.salud, 900) } : {}),
       }
     }),
   camaras: z

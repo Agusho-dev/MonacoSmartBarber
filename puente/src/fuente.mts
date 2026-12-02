@@ -57,6 +57,7 @@ export class Fuente {
   private vuelta = 0
   private destruida = false
   private medicion = { desde: 0, cuadros: 0, bytes: 0 }
+  private hueco = 0
 
   constructor(op: { datos: () => DatosConexion; siempre: boolean; alCambiar: () => void }) {
     this.datos = op.datos
@@ -77,6 +78,13 @@ export class Fuente {
   }
   get mirando() {
     return this.oyentes.size
+  }
+
+  /** Lo más que tardó en llegar un cuadro después del anterior (ms), desde la última vez que se preguntó. */
+  peorHueco(): number {
+    const n = Math.round(this.hueco)
+    this.hueco = 0
+    return n
   }
 
   /** Los cuadros desde el último clave, o [] si todavía no hay. */
@@ -207,6 +215,7 @@ export class Fuente {
   }
 
   private llegoCuadro(c: Cuadro): void {
+    if (this.ultimoCuadro) this.hueco = Math.max(this.hueco, c.llego - this.ultimoCuadro)
     this.ultimoCuadro = c.llego
     if (c.clave) {
       this.grupo = [c]

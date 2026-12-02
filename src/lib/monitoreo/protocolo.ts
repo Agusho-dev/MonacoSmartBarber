@@ -101,7 +101,8 @@ export type ControlDelVisor =
   | { t: 'oir'; c: string | null }
   /** (Tablet) Se perdió el hilo del video: mandar de nuevo desde el último cuadro clave. */
   | { t: 'refrescar'; c: string }
-  | { t: 'latido'; n: number }
+  /** `colchon` y `tarde` (tablet): cuánto se atrasa el video para ir parejo y cuántos cuadros llegaron tarde igual. */
+  | { t: 'latido'; n: number; colchon?: number; tarde?: number }
 
 /** Control: lo que contesta el puente. */
 export type ControlDelPuente =
@@ -185,7 +186,7 @@ export function leerControlDelVisor(texto: unknown): ControlDelVisor | null {
     return null
   }
   if (!esObjeto(v)) return null
-  if (v.t === 'latido') return typeof v.n === 'number' ? { t: 'latido', n: v.n } : null
+  if (v.t === 'latido') return typeof v.n === 'number' ? { t: 'latido', n: v.n, ...(typeof v.colchon === 'number' && typeof v.tarde === 'number' ? { colchon: v.colchon, tarde: v.tarde } : {}) } : null
   if (v.t === 'oir') return v.c === null || esId(v.c) ? { t: 'oir', c: v.c } : null
   if (!esId(v.c)) return null
   switch (v.t) {

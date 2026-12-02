@@ -128,6 +128,7 @@ node android/armar.mjs --prueba --servidor http://10.0.2.2:3000 && adb install -
 adb shell am start -a android.intent.action.VIEW -d monacocamaras://vincular/CODIGO
 ```
 
+Con `--tandas 300` la tablet simulada recibe todo junto cada 300 ms, como por un wifi cargado.
 `PUENTE_SIN_SERVICIO=1` no toca el arranque de tu compu; `PUENTE_PRUEBAS=1` permite
 cámaras en 127.0.0.1; `PUENTE_CANDADO=<puerto>` deja correr dos puentes a la vez. Al
 terminar, quitá las cámaras y desvinculá la tablet desde la misma pantalla: la base es la
@@ -137,6 +138,13 @@ de producción.
 
 **En una tablet**, abrir «Cámaras Monaco»: dice cómo está cada cámara, y «Ver qué fue
 pasando» muestra el registro. Vincularla de nuevo es abrir otra vez `/puente/<código>`.
+
+Desde lejos, `monitoreo_puentes.equipo->>'salud'` dice cómo le fue en el último minuto:
+`huecos` (lo más que tardó en llegar un cuadro de cada cámara, en ms: si es mucho, es el tramo
+cámara–tablet), `traba` (lo más que se colgó la página: la tablet no da abasto), y de cada uno
+que mira, `colchon` (cuánto se atrasa el video para ir parejo), `tarde` (cuántos cuadros
+llegaron tarde igual), `vuelta` y `camino` (la red entre los dos), `salteos` y `esperaKB` (la
+subida del local no alcanza).
 
 **En una compu:**
 
@@ -178,5 +186,10 @@ Volver a instalarlo es generar otro código y correr el comando: reemplaza al qu
 - **macOS no deja mirar la red del local hasta que se lo permite** («Red local»), y mientras
   tanto toda conexión da `EHOSTUNREACH`: la búsqueda volvía vacía, como si no hubiera
   cámaras. Si fallan TODAS las direcciones así, la pantalla lo explica.
+- **El wifi entrega los cuadros de a tandas**, y más con todo en 2,4 GHz (la cámara al router,
+  el router a la tablet y de vuelta). En una compu lo empareja el navegador, que sabe de
+  WebRTC; con una tablet hay que hacerlo a mano (`src/lib/monitoreo/visor/compas.ts`). La
+  primera versión mostraba cuadros desordenados con tandas de más de 160 ms: en el emulador
+  llegaba todo parejo y nunca se vio. Para tocar eso: `node pruebas/fluidez.mts`.
 - **Android puede avisar dos veces que una página terminó de cargar.** La segunda abría otro
   canal y dejaba a la página hablando por uno muerto.

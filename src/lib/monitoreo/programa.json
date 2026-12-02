@@ -1,7 +1,7 @@
 {
-  "version": "30389ea031",
-  "sha256": "75ed75408c68016b0b14592ffea225223f0f1f5ea8584654f13e0be7ec26424e",
-  "bytes": 945417,
+  "version": "34f4b375e0",
+  "sha256": "61e63d14c38eec53b884829530b010efe2353c60ce2ccbff68a375a3bba58d5e",
+  "bytes": 945784,
   "ruta": "/puente/puente.mjs",
-  "tablet": "3b06736797"
+  "tablet": "332bf1ec65"
 }

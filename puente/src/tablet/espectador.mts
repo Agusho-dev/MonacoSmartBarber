@@ -34,6 +34,8 @@ export class Espectador implements ContratoEspectador {
   private ultimoSigno = performance.now()
   private girando = new Set<string>()
   private icePendiente: CandidatoIce[] | null = []
+  private ritmo = { colchon: 0, tarde: 0 }
+  private red = { camino: '?', vuelta: 0 }
 
   constructor(op: OpcionesEspectador) {
     this.op = op
@@ -67,6 +69,7 @@ export class Espectador implements ContratoEspectador {
     this.limite = setTimeout(() => !this.conectado && this.cerrar(), LIMITE_PARA_CONECTAR_MS)
     this.vigia = setInterval(() => {
       if (this.conectado && this.callado > CALLADO_MS) this.cerrar()
+      else if (this.conectado) void this.medirRed()
     }, 3000)
   }
 
@@ -115,6 +118,23 @@ export class Espectador implements ContratoEspectador {
     this.decir({ t: 'estado', camaras: this.op.camaras.map((c) => this.estadoDe(c)) })
   }
 
+  salud(): Record<string, string | number> {
+    const v = [...this.videos.values()].map((x) => x.salud())
+    const r = { ...this.red, ...this.ritmo, salteos: v.reduce((n, x) => n + x.salteos, 0), esperaKB: Math.round(Math.max(0, ...v.map((x) => x.espera)) / 1024) }
+    this.ritmo.tarde = 0
+    return r
+  }
+
+  /** Por dónde va el video (la misma red, internet o el intermediario) y cuánto tarda en ir y volver. */
+  private async medirRed(): Promise<void> {
+    const informe = await this.pc.getStats().catch(() => null)
+    informe?.forEach((s: RTCStats & Record<string, unknown>) => {
+      if (s.type !== 'candidate-pair' || s.nominated !== true || s.state !== 'succeeded') return
+      const tipo = (k: string) => String((informe.get(String(s[k])) as Record<string, unknown> | undefined)?.candidateType ?? '?')
+      this.red = { camino: `${tipo('localCandidateId')}-${tipo('remoteCandidateId')}`, vuelta: Math.round(Number(s.currentRoundTripTime ?? 0) * 1000) }
+    })
+  }
+
   cerrar(): void {
     if (this.cerrado) return
     this.cerrado = true
@@ -154,7 +174,10 @@ export class Espectador implements ContratoEspectador {
     this.ultimoSigno = performance.now()
     const m = leerControlDelVisor(texto)
     if (!m) return
-    if (m.t === 'latido') return this.decir({ t: 'latido', n: m.n })
+    if (m.t === 'latido') {
+      this.ritmo = { colchon: m.colchon ?? 0, tarde: this.ritmo.tarde + (m.tarde ?? 0) }
+      return this.decir({ t: 'latido', n: m.n })
+    }
     if (m.t === 'oir') {
       const c = m.c ? this.camara(m.c) : undefined
       this.audio?.oir(c && c.conSonido && this.permisos.oir ? c.fluida : null)
