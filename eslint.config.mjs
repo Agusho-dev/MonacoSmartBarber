@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
     // One-off migration scripts kept at root for reference.
     "fix.js",
     ".lint-tmp/**",
+    // El puente de cámaras es un programa de Node aparte (tiene su tsconfig) y
+    // lo que se publica de él es un archivo generado.
+    "puente/**",
+    "public/puente/**",
   ]),
   // Honrar el patrón de underscore para args/vars no usados intencionalmente.
   {

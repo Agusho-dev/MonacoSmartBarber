@@ -46,3 +46,6 @@ next-env.d.ts
 # Intermedios del extractor de sprites del juego
 scripts/juego/personajes/.cache/
 scripts/juego/simulador/resultado.json
+
+# El puente de cámaras tiene sus propias dependencias (puente/package.json)
+/puente/node_modules

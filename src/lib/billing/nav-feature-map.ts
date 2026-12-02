@@ -15,6 +15,7 @@ export type NavFeatureMeta = {
 export const NAV_FEATURE_MAP: Record<string, NavFeatureMeta> = {
   '/dashboard/fila':           { featureKey: 'queue.enabled',          moduleId: 'queue' },
   '/dashboard/turnos':         { featureKey: 'appointments.enabled',   moduleId: 'appointments',        minPlan: 'pro' },
+  '/dashboard/monitoreo':      { featureKey: 'monitoring.enabled',     moduleId: 'monitoring',          minPlan: 'enterprise' },
   '/dashboard/sucursales':     { featureKey: null,                     moduleId: null },
   '/dashboard/equipo':         { featureKey: null,                     moduleId: null },
   '/dashboard/servicios':      { featureKey: 'services.enabled',       moduleId: 'services' },

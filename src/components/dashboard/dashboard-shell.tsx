@@ -396,6 +396,7 @@ export function DashboardShell({ user, permissions, allowedBranchIds, organizati
   const searchParams = useSearchParams()
   // Las rutas se comparan por segmento (coincideRuta): /dashboard/mensajeriax no es Mensajería.
   const esMensajeria = coincideRuta('/dashboard/mensajeria', pathname)
+  const esMonitoreo = coincideRuta('/dashboard/monitoreo', pathname)
   const isFocusMode = esMensajeria && searchParams.get('foco') === '1'
   // Una página pidió la pantalla entera en el celular (pantalla-inmersiva.ts):
   // Mensajería con un chat, una sección o Programados abiertos, como WhatsApp.
@@ -427,8 +428,10 @@ export function DashboardShell({ user, permissions, allowedBranchIds, organizati
   const sinDeslizar = hideBottomNav || inmersiva
   // El botón flotante de Tex se monta donde va el panel (arriba) y se esconde
   // en Mensajería (abajo están la lista de chats, que pasa por debajo de la
-  // barra, y el composer), en el modo foco y con el panel ya abierto.
-  const ocultarBotonTex = esMensajeria || isFocusMode || texPanelAbierto
+  // barra, y el composer), en el modo foco y con el panel ya abierto. Tampoco en
+  // Monitoreo: el mural usa la pantalla entera y el botón tapaba una cámara (⌘K
+  // lo sigue abriendo).
+  const ocultarBotonTex = esMensajeria || esMonitoreo || isFocusMode || texPanelAbierto
   // Después de un deploy (src/lib/recarga-version.ts): la Fila, que la PC del
   // mostrador deja abierta todo el día, se recarga sola cuando está ociosa. En
   // la app instalada, que no tiene botón de recargar (src/lib/app-instalable.ts),

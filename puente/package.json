@@ -1,0 +1,27 @@
+{
+  "name": "monaco-puente",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "El programa que corre en una compu de cada sucursal y conecta sus cámaras con el panel (Monitoreo). Ver README.md.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "armar": "node armar.mjs",
+    "verificar": "node armar.mjs --verificar",
+    "tipos": "tsc -p tsconfig.json",
+    "probar": "node --test pruebas/*.test.mts",
+    "camara": "node pruebas/camara-simulada.mts"
+  },
+  "dependencies": {
+    "@supabase/realtime-js": "2.98.0",
+    "werift": "0.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.25.0",
+    "typescript": "5.9.3"
+  }
+}

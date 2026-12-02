@@ -301,6 +301,14 @@ El detalle está en `../.claude/rules/mensajeria.md` (y el contrato con el shell
 
 El detalle está en `../.claude/rules/juego.md`. Lo mínimo: `/juego` es público (el kiosko muestra un QR con token firmado después del check-in); contratos en `src/lib/juego/tipos.ts`; el motor (`src/lib/juego/motor`) es puro y determinista y se valida con `scripts/juego/simulador`; los sprites salen de las hojas del dueño con `scripts/juego/*.py` (rembg, no por color); `juego_partidas` sólo por service role; el juego es sólo de la org de Monaco (sucursal ancla `rondeau`). Sumar un barbero = hoja → atlas → ficha en `personajes.ts` → movimientos → simular.
 
+### Monitoreo: las cámaras de cada sucursal (2/dic/2026, migración 242)
+
+El detalle está en `../.claude/rules/monitoreo.md` y el programa del local en `puente/README.md`. Lo mínimo:
+- Las MC210 sólo entregan video adentro del wifi del local. En una compu de cada sucursal corre el **puente** (`puente/`, proyecto de Node aparte que no entra en el build), que las lee y manda el video directo al navegador por WebRTC. El video no pasa por Vercel ni por Supabase y no se graba; por Realtime viajan sólo las señales y las fotos sueltas (la primera imagen y el respaldo).
+- Servidor en `src/lib/monitoreo/*`, conexión del navegador en `src/lib/monitoreo/visor/*`, acciones en `src/lib/actions/monitoreo.ts`, rutas en `src/app/api/monitoreo/*` y el instalador en `/puente/<código>`. La única puerta es `accesoMonitoreo()`.
+- Cambiar `puente/src` exige `npm run armar` en `puente/` y commitear `public/puente/puente.mjs` con `src/lib/monitoreo/programa.json`. Con el deploy, los puentes se actualizan solos.
+- Las tablas `monitoreo_*` tienen RLS y cero policies. Las claves de las cámaras van cifradas y sólo las recibe el puente de esa sucursal.
+
 ### Tex y la conciliación con Mercado Pago (oct/2026, migraciones 227–230)
 
 El detalle está en `../.claude/rules/tex.md` y `../.claude/rules/conciliacion-mp.md`. Mapa del código:
@@ -334,7 +342,7 @@ Los crons se disparan desde **pg_cron en Supabase** (ver migración 087) haciend
 
 ## SQL Migrations
 
-Located in `supabase/migrations/`, numbered sequentially (through `236` at nov/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
+Located in `supabase/migrations/`, numbered sequentially (through `242` at dic/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
 
 ## Environment Variables
 

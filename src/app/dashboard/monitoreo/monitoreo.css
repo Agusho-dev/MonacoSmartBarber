@@ -1,0 +1,104 @@
+/* Monitoreo: lo que Tailwind no dice cómodo. El lienzo mueve sus piezas. */
+
+.mon-pieza {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition:
+    translate 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease-out;
+}
+/* Al abrir y mientras se cambia el tamaño de la ventana, sin animar. */
+.mon-lienzo[data-quieto] .mon-pieza {
+  transition: none;
+}
+.mon-pieza[data-fuera] {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition-property: translate, width, height, opacity, visibility;
+}
+
+/* Una cámara que todavía no mostró nada: una luz lenta que la recorre. */
+.mon-cargando::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, oklch(1 0 0 / 0.045) 50%, transparent 70%);
+  translate: -100% 0;
+  animation: mon-barrido 1.9s ease-in-out infinite;
+}
+@keyframes mon-barrido {
+  to {
+    translate: 100% 0;
+  }
+}
+/* «Conectando…» recién si tarda: casi siempre la imagen llega antes. */
+.mon-tarde {
+  opacity: 0;
+  animation: mon-aparece 300ms ease-out 2200ms forwards;
+}
+@keyframes mon-aparece {
+  to {
+    opacity: 1;
+  }
+}
+
+/* La cámara agrandada: crece desde donde estaba. Las medidas las pone escena.tsx. */
+.mon-escena-fondo {
+  animation: mon-aparece 200ms ease-out both;
+}
+
+/* El mando para girar: un plato oscuro con una perilla de metal. Se lee encima de
+   cualquier imagen y no compite con ella; al empujarlo, la perilla se aclara. */
+.mon-mando {
+  background: radial-gradient(circle at 50% 38%, oklch(0.26 0 0 / 0.72), oklch(0.12 0 0 / 0.72));
+  box-shadow:
+    inset 0 0 0 1px oklch(1 0 0 / 0.14),
+    inset 0 10px 18px -12px oklch(0 0 0 / 0.8),
+    0 6px 18px -6px oklch(0 0 0 / 0.5);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.mon-mando-perilla {
+  background: linear-gradient(oklch(0.5 0 0), oklch(0.33 0 0));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.28),
+    inset 0 0 0 1px oklch(1 0 0 / 0.08),
+    0 3px 8px oklch(0 0 0 / 0.5);
+  transition:
+    translate 260ms cubic-bezier(0.34, 1.4, 0.5, 1),
+    filter 160ms ease-out;
+}
+.mon-mando[data-girando] .mon-mando-perilla {
+  filter: brightness(1.5);
+}
+.mon-mando[data-girando] .mon-mando-perilla {
+  transition: filter 160ms ease-out;
+}
+
+.mon-sin-barra {
+  scrollbar-width: none;
+}
+.mon-sin-barra::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mon-pieza,
+  .mon-mando-perilla {
+    transition: none;
+  }
+  .mon-cargando::after,
+  .mon-escena-fondo {
+    animation: none;
+  }
+  .mon-tarde {
+    animation-duration: 1ms;
+  }
+}

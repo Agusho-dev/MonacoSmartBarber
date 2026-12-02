@@ -22,6 +22,7 @@ export type ClaveIcono =
   | 'ListOrdered'
   | 'CalendarClock'
   | 'BarChart3'
+  | 'Cctv'
   | 'MessageSquare'
   | 'Smartphone'
   | 'Gift'
@@ -66,6 +67,7 @@ export const GRUPOS_NAV: readonly GrupoNav[] = [
     pestanas: [
       { href: '/dashboard/fila', etiqueta: 'Fila', icono: 'ListOrdered', permisos: ['queue.view'] },
       { href: '/dashboard/turnos', etiqueta: 'Turnos', icono: 'CalendarClock', permisos: ['appointments.view'] },
+      { href: '/dashboard/monitoreo', etiqueta: 'Monitoreo', icono: 'Cctv', permisos: ['monitoreo.view'] },
       { href: '/dashboard/estadisticas', etiqueta: 'Estadísticas', icono: 'BarChart3', permisos: ['stats.view'] },
     ],
   },

@@ -28,6 +28,14 @@ export const PERMISSION_CATEGORIES: Record<string, PermissionCategory> = {
             'queue.hide_self': 'Ocultarse del check-in de clientes',
         },
     },
+    monitoreo: {
+        label: 'Monitoreo',
+        permissions: {
+            'monitoreo.view': 'Ver las cámaras en vivo de sus sucursales',
+            'monitoreo.control': 'Girar las cámaras y escuchar (donde esté habilitado)',
+            'monitoreo.manage': 'Conectar y configurar las cámaras y la compu de cada local',
+        },
+    },
     staff: {
         label: 'Equipo',
         permissions: {
@@ -224,6 +232,10 @@ export const PERMISSION_DESCRIPTIONS: Record<string, string> = {
     'queue.manage': 'Permite iniciar atenciones, marcarlas como completadas y gestionar el flujo de la fila.',
     'queue.reassign': 'Permite mover un cliente de un barbero a otro dentro de la fila activa.',
     'queue.hide_self': 'El barbero puede ocultarse del listado de selección en el kiosco de check-in.',
+
+    'monitoreo.view': 'Permite ver en vivo las cámaras de las sucursales que tiene asignadas, junto con lo que pasa en la fila. Son imágenes de clientes y del equipo: dalo con cuidado.',
+    'monitoreo.control': 'Permite girar las cámaras, ir a posiciones guardadas y escuchar el sonido de las que lo tengan habilitado.',
+    'monitoreo.manage': 'Permite vincular la compu de cada local, agregar, editar y quitar cámaras, y habilitar el sonido.',
 
     'staff.view': 'Permite ver el listado del equipo, sus datos y estadísticas básicas.',
     'staff.create': 'Permite agregar nuevos barberos u otros miembros al equipo.',
