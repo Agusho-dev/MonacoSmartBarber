@@ -29,6 +29,8 @@ export const useEstadoConexion = (c: ConexionLocal | null): EstadoConexion | nul
 export const useVistaCamara = (c: ConexionLocal | null, id: string): VistaCamara | null => useDeConexion<VistaCamara | null>(c, (f) => f.camaras.get(id) ?? null, null)
 export const useDeAFotos = (c: ConexionLocal | null): boolean => useDeConexion(c, (f) => f.deAFotos, false)
 export const useMedicion = (c: ConexionLocal | null): Medicion | null => useDeConexion<Medicion | null>(c, (f) => f.medicion, null)
+/** El video de una cámara: cambia de objeto cuando cambia de dónde viene. */
+export const useStream = (c: ConexionLocal | null, id: string): MediaStream | null => useDeConexion<MediaStream | null>(c, () => c?.stream(id) ?? null, null)
 export const useOyendo = (c: ConexionLocal | null): string | null => useDeConexion<string | null>(c, (f) => f.oyendo, null)
 
 /** La hora, cada tanto. En el servidor y al hidratar, la que mandó el servidor. */

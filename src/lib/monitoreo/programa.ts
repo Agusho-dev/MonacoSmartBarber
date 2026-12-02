@@ -6,6 +6,12 @@ import programa from './programa.json'
 
 export const PROGRAMA_PUENTE: { version: string; sha256: string; bytes: number; ruta: string } = programa
 
+/** La página que corre en una tablet (public/puente/tablet.html). Cuando cambia, se recarga sola. */
+export const PROGRAMA_TABLET = { version: programa.tablet, sha256: '', ruta: '/puente/tablet.html' }
+
+/** Una tablet corre la página; todo lo demás, el programa. */
+export const programaPara = (plataforma: string) => (plataforma.startsWith('android') ? PROGRAMA_TABLET : PROGRAMA_PUENTE)
+
 /** El Node que se instala en las compus de los locales, con las huellas de nodejs.org. */
 export const NODE_PUENTE = {
   version: 'v24.22.3',

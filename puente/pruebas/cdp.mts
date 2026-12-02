@@ -12,6 +12,7 @@ export interface Pagina {
   tamano: (ancho: number, alto: number, op?: { dpr?: number; movil?: boolean }) => Promise<void>
   mandar: <T = Record<string, unknown>>(metodo: string, params?: object) => Promise<T>
   consola: string[]
+  alEvento: (metodo: string, f: (params: Record<string, unknown>) => void) => void
   cerrar: () => Promise<void>
 }
 
@@ -70,6 +71,7 @@ export async function abrirChrome(op: { ancho?: number; alto?: number; extra?: s
   const p: Pagina = {
     consola,
     mandar,
+    alEvento: (metodo, f) => void oyentes.push((m) => m.method === metodo && m.sessionId === sessionId && f(m.params)),
     async evaluar(expression) {
       const r = await mandar<{ result: { value: never }; exceptionDetails?: { exception?: { description?: string }; text: string } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)

@@ -1,10 +1,10 @@
 # El puente de cámaras
 
-Un programa que corre en una compu de cada sucursal y conecta sus cámaras con
-**Monitoreo** (`/dashboard/monitoreo`). La Mercusys MC210 entrega su video (RTSP) y su
-giro (ONVIF) sólo adentro del wifi del local; el puente está ahí, los lee y se los manda
-al navegador de quien mira, por WebRTC. No hay que abrir puertos en el router: todas las
-conexiones salen del local hacia afuera.
+Lo que corre en cada sucursal y conecta sus cámaras con **Monitoreo**
+(`/dashboard/monitoreo`). La Mercusys MC210 entrega su video (RTSP) y su giro (ONVIF) sólo
+adentro del wifi del local; el puente está ahí, los lee y se los manda al navegador de
+quien mira, por WebRTC. No hay que abrir puertos en el router: todas las conexiones salen
+del local hacia afuera.
 
 ```
 panel ──latido (HTTPS, una vez por minuto)──► qué cámaras hay, con su cuenta
@@ -16,28 +16,37 @@ El video no pasa por Vercel ni por Supabase y no se graba en ningún lado. Por R
 viajan las señales y alguna foto suelta: la primera imagen y, si las redes no dejan pasar
 el video, una cada tres segundos.
 
-Es un proyecto de Node aparte: tiene su `package.json`, su `tsconfig.json` y no entra en
-el build del dashboard. Comparte con él tres módulos puros: `src/lib/monitoreo/`
-`protocolo.ts` (los mensajes), `firma.ts` (las órdenes firmadas) y `direccion.ts` (qué
-direcciones son de la red del local).
+Hay uno por sucursal y puede ser:
+
+- **Una tablet Android** (lo normal: la de la entrada, que sigue siendo el kiosko), con la
+  app «Cámaras Monaco».
+- **Una compu** que quede prendida (Windows, Mac o Linux), con un programa de Node.
+
+Las dos corren el mismo código de `src/`. Vincular una reemplaza a la que estaba.
+
+Es un proyecto aparte: tiene su `package.json`, sus `tsconfig` y no entra en el build del
+dashboard. Comparte con él cuatro módulos puros de `src/lib/monitoreo/`: `protocolo.ts` (los
+mensajes), `firma.ts` (las órdenes firmadas), `direccion.ts` (qué direcciones son de la red
+del local) y `cuadros.ts` (el video que manda una tablet).
 
 ## Cambiar algo
 
 ```bash
 cd puente
 npm install            # una vez
-npm run tipos          # TypeScript
+npm run tipos          # TypeScript, de la compu y de la tablet
 npm run probar         # las pruebas
-npm run armar          # genera ../public/puente/puente.mjs y ../src/lib/monitoreo/programa.json
+npm run armar          # genera ../public/puente/ y ../src/lib/monitoreo/programa.json
 npm run verificar      # ¿lo publicado es lo que sale del código?
+npm run app            # sólo si cambió android/: arma y firma la app
 ```
 
-**Los dos archivos de `armar` se commitean juntos.** Con el deploy, cada puente se entera
-en su próximo latido, baja el archivo, compara la huella y se actualiza solo cuando nadie
-está mirando (o a los 45 minutos, si siempre hay alguien). Si la versión nueva no llega a
-latir y se cae tres veces, el supervisor vuelve a la anterior y no la prueba de nuevo.
+**Todo lo que genera `armar` se commitea junto.** Con el deploy, cada puente se entera en su
+próximo latido y se actualiza solo cuando nadie está mirando (o a los 45 minutos, si siempre
+hay alguien): la compu baja el archivo, compara la huella y, si la versión nueva se cae tres
+veces sin llegar a latir, vuelve a la anterior; la tablet recarga su página.
 
-Las compus se actualizan a distinto ritmo que el panel: un mensaje nuevo se **agrega**, no
+Los puentes se actualizan a distinto ritmo que el panel: un mensaje nuevo se **agrega**, no
 se cambia la forma de uno que existe. El latido del servidor (`latido.ts`) acepta datos de
 más y de menos a propósito.
 
@@ -45,7 +54,7 @@ más y de menos a propósito.
 
 | | |
 |---|---|
-| `principal` | los comandos: `instalar`, `correr`, `trabajar`, `estado`, `buscar`, `desinstalar` |
+| `principal` | los comandos de la compu: `instalar`, `correr`, `trabajar`, `estado`, `buscar`, `desinstalar` |
 | `supervisor` | mantiene andando al puente, lo actualiza y vuelve atrás si la versión nueva no sirve |
 | `instalar` | vincula la compu y la deja arrancando sola (tarea de Windows, LaunchAgent, systemd) |
 | `puente` | junta todo: cámaras, sesiones, latido, cámaras que cambiaron de dirección |
@@ -55,35 +64,81 @@ más y de menos a propósito.
 | `rtsp` · `h264` | el cliente RTSP y los cuadros H.264 |
 | `onvif` · `giro` · `buscador` | preguntarle cosas a una cámara, girarla, encontrarla en la red |
 
+## La tablet
+
+```
+app «Cámaras Monaco» (android/, 33 KB, casi nunca cambia)
+ ├─ Servicio   queda de fondo siempre: arranca con la tablet y sobrevive al kiosko
+ │   └─ Motor  una página que NO se ve: /puente/tablet.html → el puente entero
+ ├─ Red        le presta a esa página conexiones TCP y UDP, sólo a direcciones del local
+ └─ Pantalla   lo que se ve al abrirla: /puente/tablet-pantalla.html
+```
+
+- **La lógica es la página**, así que se actualiza con cada deploy. `src/tablet/` tiene lo que
+  en una compu da Node (`net`, `dgram`, `http`, `crypto`, `os`), hecho con lo que hay en una
+  página o pidiéndoselo a la app por un canal (`canal.mts`). `espectador` y `salida` son otros.
+- **El video va por canales de datos**, cuadro por cuadro y como salió de la cámara: un
+  navegador no deja meter video ya comprimido en una pista de WebRTC, y volver a comprimirlo
+  le comería la tablet al kiosko. Lo descomprime quien mira (`visor/lector.ts`, WebCodecs).
+  Si la conexión no da, se saltea hasta el próximo cuadro clave. El sonido sí es una pista.
+- **El motor nunca tiene ventana, y eso es lo que lo deja andando.** Android frena al
+  instante una página que se mostró y se guardó, y la congela a los cinco minutos; a una que
+  nunca se mostró la trata como activa, con la pantalla apagada y todo. Por eso la pantalla
+  de la app es otra página. Si el registro dice «la página arrancó escondida», cambió eso.
+- **La app se baja de nuestro panel**, no de Play Store: `/puente/<código>` en la tablet.
+  Está firmada con `~/.monaco-keys/monaco-camaras.jks` (la clave, en el `.json` de al lado).
+  **Esa carpeta necesita una copia en otro lado**: con otra firma, Android no deja instalar una
+  versión nueva encima y hay que desinstalar y vincular de nuevo cada tablet.
+- Si cambia algo de `android/java`: subir `VERSION` en `android/armar.mjs`, `npm run app` y
+  `npm run armar`. La pantalla de la app ofrece bajar la nueva; hay que tocarla en cada tablet.
+- **En 2027** Google extiende a todo el mundo un requisito nuevo: para instalar una app, aunque
+  no venga de Play Store, quien la firma tiene que estar verificado. Antes de eso hay que
+  registrar `com.monacosmartbarber.camaras` con esta firma en la Play Console que ya existe
+  (developer.android.com/developer-verification). Hoy se instala con los avisos de siempre.
+
 ## Probar sin cámaras
 
 Hace falta `ffmpeg`. Una cámara simulada contesta RTSP y ONVIF como la MC210 (dos
 calidades, sonido, giro, posiciones guardadas, buscador):
 
 ```bash
-npm run camara -- --escena foto.jpg --host <IP de tu compu> --rtsp 554 --onvif 2020
+npm run camara -- --anunciada --escena foto.jpg --host <IP de tu compu> --rtsp 554 --onvif 2020
 node pruebas/camaras.mts 8 carpeta-con-fotos 1024           # ocho juntas, en 127.0.0.1:5541…
 ```
 
 Con la IP de tu compu y los puertos de fábrica se comporta como una de verdad: aparece en
-«Buscar las cámaras» y se carga desde la pantalla (usuario `camara`, clave `Clave123!`). Las
+«Buscar las cámaras» y se carga desde la pantalla (usuario `camara`, clave `Clave123!`).
+**Ojo con `--anunciada`**: si en tu wifi hay un puente andando, también le aparece a él. Las
 de `camaras.mts` usan otros puertos y sólo sirven cargadas con su puerto en la base.
 
 Para verlas en la pantalla: con el dashboard en desarrollo, en Monitoreo → configurar →
-**Test** → «Vincular una compu», corré el comando de Mac así:
+**Test** → «Vincular la tablet», y con el código que da:
 
 ```bash
+# Como una compu
 HOME=/tmp/puente PUENTE_SIN_SERVICIO=1 sh -c "curl -fsSL http://localhost:3000/puente/CODIGO | sh"
 C="/tmp/puente/Library/Application Support/MonacoPuente"
 PUENTE_PRUEBAS=1 "$C"/node-*/node "$C/puente.mjs" correr --carpeta "$C"
+
+# Como una tablet, sin Android: el motor de verdad en un Chrome, con la app imitada
+node pruebas/tablet-simulada.mts --panel http://localhost:3000 --codigo CODIGO --guardado /tmp/tablet.json
+
+# En un emulador de Android (10.0.2.2 es tu compu)
+node android/armar.mjs --prueba --servidor http://10.0.2.2:3000 && adb install -r android/build/prueba.apk
+adb shell am start -a android.intent.action.VIEW -d monacocamaras://vincular/CODIGO
 ```
 
 `PUENTE_SIN_SERVICIO=1` no toca el arranque de tu compu; `PUENTE_PRUEBAS=1` permite
 cámaras en 127.0.0.1; `PUENTE_CANDADO=<puerto>` deja correr dos puentes a la vez. Al
-terminar, quitá las cámaras y desvinculá la compu desde la misma pantalla: la base es la
+terminar, quitá las cámaras y desvinculá la tablet desde la misma pantalla: la base es la
 de producción.
 
-## En la compu de un local
+## Cuando algo anda mal en un local
+
+**En una tablet**, abrir «Cámaras Monaco»: dice cómo está cada cámara, y «Ver qué fue
+pasando» muestra el registro. Vincularla de nuevo es abrir otra vez `/puente/<código>`.
+
+**En una compu:**
 
 | | Carpeta | Cómo arranca |
 |---|---|---|
@@ -120,3 +175,8 @@ Volver a instalarlo es generar otro código y correr el comando: reemplaza al qu
   otra, las acomoda.
 - **La tarea de Windows va con los ajustes a mano**: los de fábrica la cortan a los tres
   días y no la arrancan con la batería.
+- **macOS no deja mirar la red del local hasta que se lo permite** («Red local»), y mientras
+  tanto toda conexión da `EHOSTUNREACH`: la búsqueda volvía vacía, como si no hubiera
+  cámaras. Si fallan TODAS las direcciones así, la pantalla lo explica.
+- **Android puede avisar dos veces que una página terminó de cargar.** La segunda abría otro
+  canal y dejaba a la página hablando por uno muerto.

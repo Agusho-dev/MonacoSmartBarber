@@ -1,6 +1,6 @@
 'use client'
 
-// La configuración de UNA sucursal, en el orden en que se hace: la compu y después
+// La configuración de UNA sucursal, en el orden en que se hace: la tablet y después
 // las cámaras. Con todo andando es el lugar donde se mira qué le pasa a cada una.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -14,7 +14,8 @@ import type { CamaraConfigUi, PuenteUi, SucursalUi } from '@/lib/monitoreo/tipos
 import { AgregarCamaras } from './agregar-camaras'
 import { FilaCamara } from './fila-camara'
 import { useConexion } from './hooks'
-import { CompuDelLocal } from './vincular-compu'
+import { aparatoDe } from './textos'
+import { AparatoDelLocal } from './vincular-aparato'
 
 interface Props {
   sucursal: SucursalUi | null
@@ -22,7 +23,7 @@ interface Props {
   /** Una cámara de cualquier local que ya anda: se ofrece usar su misma cuenta. */
   modelo: { id: string; nombre: string } | null
   alCerrar: () => void
-  /** Cambió algo de las cámaras o de la compu: el mural tiene que enterarse. */
+  /** Cambió algo de las cámaras o de la tablet: el mural tiene que enterarse. */
   alCambiar: () => void
 }
 
@@ -64,7 +65,8 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
   }, [refrescar])
 
   const enLinea = config?.puente?.enLinea === true
-  // El mural también tiene que saber que hay compu: sin eso no arma la conexión.
+  const aparato = aparatoDe(config?.puente)
+  // El mural también tiene que saber que hay quien las conecte: sin eso no arma la conexión.
   const enLineaEnElMural = sucursal.puente?.enLinea === true
   useEffect(() => {
     if (enLinea && !enLineaEnElMural) alCambiar()
@@ -86,7 +88,7 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
     <>
       <div className="border-b px-5 py-4 pr-12">
         <SheetTitle className="text-base">Cámaras de {sucursal.nombre}</SheetTitle>
-        <SheetDescription className="sr-only">La compu del local y sus cámaras.</SheetDescription>
+        <SheetDescription className="sr-only">Lo que conecta el local y sus cámaras.</SheetDescription>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto overscroll-contain px-5 py-6" style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom, 0px))' }}>
         {error && !config ? (
@@ -105,8 +107,8 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
         ) : (
           <>
             <section className="flex flex-col gap-3">
-              <h3 className="text-sm font-semibold">La compu del local</h3>
-              <CompuDelLocal sucursalId={sucursal.id} nombre={sucursal.nombre} zona={sucursal.zona} puente={config.puente} ahora={ahora} alRefrescar={refrescar} alCambiar={cambio} />
+              <h3 className="text-sm font-semibold">La {aparato} del local</h3>
+              <AparatoDelLocal sucursalId={sucursal.id} nombre={sucursal.nombre} zona={sucursal.zona} puente={config.puente} ahora={ahora} alRefrescar={refrescar} alCambiar={cambio} />
             </section>
 
             <section className="flex flex-col gap-3">
@@ -122,6 +124,7 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
                 <AgregarCamaras
                   sucursalId={sucursal.id}
                   nombre={sucursal.nombre}
+                  aparato={aparato}
                   conexion={conexion}
                   cargadas={config.camaras}
                   modelo={modelo}
@@ -151,14 +154,14 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
                 <div className="rounded-lg border bg-card p-4">
                   <p className="text-sm font-medium">Antes, en la app de Mercusys</p>
                   <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
-                    <li className="pl-1">Sumá cada cámara al wifi del local, el mismo de la compu (2,4 GHz).</li>
+                    <li className="pl-1">Sumá cada cámara al wifi del local, el mismo de la {aparato} (2,4 GHz).</li>
                     <li className="pl-1">En la cámara: Configuración → Configuración avanzada → Cuenta de la cámara. Creá un usuario y una clave. Usá los mismos en todas.</li>
                     <li className="pl-1">Poné la calidad de video en la mejor.</li>
                   </ol>
                   <Button className="mt-4" disabled={!enLinea} onClick={() => setAgregando(true)}>
                     Buscar las cámaras
                   </Button>
-                  {!enLinea && <p className="mt-2 text-[13px] text-muted-foreground">{config.puente?.vinculado ? 'La compu del local tiene que estar conectada.' : 'Primero vinculá la compu del local.'}</p>}
+                  {!enLinea && <p className="mt-2 text-[13px] text-muted-foreground">{config.puente?.vinculado ? `La ${aparato} del local tiene que estar conectada.` : 'Primero vinculá la tablet del local.'}</p>}
                 </div>
               )}
             </section>

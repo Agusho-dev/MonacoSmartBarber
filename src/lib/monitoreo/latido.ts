@@ -9,7 +9,7 @@ import 'server-only'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/server'
 import { esDireccionDelLocal } from './direccion'
-import { PROGRAMA_PUENTE } from './programa'
+import { programaPara } from './programa'
 import { descifrarSecreto, huella, type PuenteAutenticado } from './servidor'
 
 // Tolerante a propósito: el puente y el panel se actualizan por separado, y un
@@ -45,7 +45,16 @@ export const CuerpoLatido = z.object({
     .catch({})
     .transform((e) => {
       const t = (v: unknown, n: number) => String(v ?? '').slice(0, n)
-      return { nombre: t(e.nombre, 60), so: t(e.so, 60), plataforma: t(e.plataforma, 30), node: t(e.node, 20), ip: t(e.ip, 45) }
+      return {
+        nombre: t(e.nombre, 60),
+        so: t(e.so, 60),
+        plataforma: t(e.plataforma, 30),
+        node: t(e.node, 20),
+        ip: t(e.ip, 45),
+        // Sólo una tablet.
+        ...(e.app ? { app: t(e.app, 20) } : {}),
+        ...(e.bateria ? { bateria: t(e.bateria, 12) } : {}),
+      }
     }),
   camaras: z
     .array(z.unknown())
@@ -168,6 +177,7 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
   for (const { error } of choques) if (error && !/duplicate key/.test(error.message)) console.error('[monitoreo] latido:', error.message)
 
   const s = sucursal.data as unknown as { name: string; organizations: { name: string } | null } | null
+  const programa = programaPara(cuerpo.equipo.plataforma)
   return {
     ok: true as const,
     ahora: Date.now(),
@@ -176,7 +186,7 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
     realtime: { url: process.env.NEXT_PUBLIC_SUPABASE_URL!, clave: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
     rev,
     ...(cuerpo.rev === rev ? {} : { camaras: await Promise.all(filas.map(aConfig)) }),
-    programa: { version: PROGRAMA_PUENTE.version, sha256: PROGRAMA_PUENTE.sha256, ruta: PROGRAMA_PUENTE.ruta },
+    programa: { version: programa.version, sha256: programa.sha256, ruta: programa.ruta },
     proximoMs: 60_000,
   }
 }

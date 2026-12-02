@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: Request): Promise<Response> {
   try {
     const puente = await autenticarPuente(req)
-    if (!puente) return NextResponse.json({ ok: false, error: 'Esta compu no está vinculada.' }, { status: 401 })
+    if (!puente) return NextResponse.json({ ok: false, error: 'Este aparato no está vinculado.' }, { status: 401 })
     const cuerpo = CuerpoLatido.safeParse(await req.json().catch(() => null))
     if (!cuerpo.success) {
       console.error('[monitoreo] latido inválido:', cuerpo.error.issues.slice(0, 3))

@@ -5,6 +5,9 @@
 // de una y el canal de control. El video viaja directo desde la compu del local
 // hasta acá: no pasa por ningún servidor nuestro.
 //
+// Si el local lo conecta una tablet, el video no viene en las pistas sino por canales de
+// datos (lector.ts). Acá es lo único que cambia: de cada cámara sale un MediaStream.
+//
 // Sin React a propósito: vive más que los componentes (agrandar una cámara o
 // cambiar de vista no la corta) y las pantallas la leen con `suscribir`.
 //
@@ -15,7 +18,9 @@
 // =============================================================================
 
 import type { CamaraHallada, CandidatoIce, Calidad, ControlDelPuente, ControlDelVisor, EstadoDeCamara, PosicionGuardada, SenalDelPuente, SenalDelVisor } from '../protocolo'
-import { decodificarFoto } from './foto'
+import { PREFIJO_CANAL } from '../cuadros'
+import { decodificarFoto, puedeDescomprimir } from './foto'
+import { LectorDeVideo } from './lector'
 
 /** Por dónde se ponen de acuerdo los dos lados (en producción, Supabase Realtime). */
 export interface Transporte {
@@ -66,6 +71,8 @@ export interface FotoConexion {
 export interface BusquedaEnElLocal {
   lista: CamaraHallada[]
   fin: boolean
+  /** La Mac de ese local no deja que el programa mire su red. */
+  sinPermiso: boolean
 }
 
 const VISTA_NUEVA: VistaCamara = { calidad: null, ancho: 0, alto: 0, estado: null, conImagen: false, foto: 0, ultimaImagen: null }
@@ -102,6 +109,7 @@ export class ConexionLocal {
   private control: RTCDataChannel | null = null
   private n = ''
   private streams = new Map<string, MediaStream>()
+  private lectores = new Map<string, LectorDeVideo>()
   private audio: MediaStream | null = null
   private pedidas = new Map<string, Calidad | null>()
   private cerrada = false
@@ -155,7 +163,7 @@ export class ConexionLocal {
     return () => this.oyentesGiro.delete(f)
   }
 
-  /** El stream de una cámara. Cambia de objeto sólo cuando cambia la conexión. */
+  /** El stream de una cámara. Cambia de objeto con cada conexión, y al saber que del otro lado hay una tablet. */
   stream(c: string): MediaStream | null {
     return this.streams.get(c) ?? null
   }
@@ -286,8 +294,10 @@ export class ConexionLocal {
     const pc = this.pc
     this.pc = null
     this.control = null
+    for (const l of this.lectores.values()) l.cerrar()
+    this.lectores.clear()
     if (!pc) return
-    pc.onconnectionstatechange = pc.onicecandidate = null
+    pc.onconnectionstatechange = pc.onicecandidate = pc.ondatachannel = null
     pc.close()
   }
 
@@ -319,6 +329,17 @@ export class ConexionLocal {
     const nuevos = new Map<string, MediaStream>()
     for (const c of this.ids) nuevos.set(c, new MediaStream([pc.addTransceiver('video', { direction: 'recvonly' }).receiver.track]))
     const audio = new MediaStream([pc.addTransceiver('audio', { direction: 'recvonly' }).receiver.track])
+
+    // Los abre una tablet, uno por cámara: el video viene por ahí y no por las pistas.
+    pc.ondatachannel = (e) => {
+      const c = e.channel.label.slice(PREFIJO_CANAL.length)
+      if (this.pc !== pc || !e.channel.label.startsWith(PREFIJO_CANAL) || !this.ids.includes(c) || !puedeDescomprimir()) return
+      const l = new LectorDeVideo(e.channel, () => this.decir({ t: 'refrescar', c }))
+      this.lectores.get(c)?.cerrar()
+      this.lectores.set(c, l)
+      nuevos.set(c, l.stream)
+      this.cambiarCamara(c, { conImagen: false })
+    }
 
     pc.onicecandidate = (e) => {
       if (!e.candidate?.candidate || this.n !== n) return
@@ -436,7 +457,7 @@ export class ConexionLocal {
     }
     if (m.t === 'foto') return this.llegoFoto(m)
     if (m.t === 'halladas') {
-      this.alBuscar?.({ lista: m.lista, fin: m.fin })
+      this.alBuscar?.({ lista: m.lista, fin: m.fin, sinPermiso: m.aviso === 'sin_permiso' })
       if (m.fin) this.alBuscar = null
       return
     }
@@ -506,7 +527,8 @@ export class ConexionLocal {
         bytes += Number(r.bytesReceived ?? 0)
         recibidos += Number(r.packetsReceived ?? 0)
         perdidos += Number(r.packetsLost ?? 0)
-      } else if (r.type === 'transport' && typeof r.selectedCandidatePairId === 'string') elegido = r.selectedCandidatePairId
+      } else if (r.type === 'data-channel' && String(r.label).startsWith(PREFIJO_CANAL)) bytes += Number(r.bytesReceived ?? 0)
+      else if (r.type === 'transport' && typeof r.selectedCandidatePairId === 'string') elegido = r.selectedCandidatePairId
     })
     informe.forEach((r: RTCStats & Record<string, unknown>) => {
       if (r.type === 'candidate-pair' && (r.id === elegido || (!elegido && r.nominated === true && r.state === 'succeeded'))) par = r
@@ -516,6 +538,8 @@ export class ConexionLocal {
     const dt = t - a.t
     const llegaron = recibidos - a.recibidos
     const faltaron = Math.max(0, perdidos - a.perdidos)
+    // Una tablet no pierde paquetes: si la conexión no alcanza, saltea. Vale como pérdida.
+    const huecos = [...this.lectores.values()].reduce((s, l) => s + l.cuantosHuecos(), 0)
     const p = par as (RTCStats & Record<string, unknown>) | null
     const tipo = (clave: 'localCandidateId' | 'remoteCandidateId') => {
       const c = p ? informe.get(String(p[clave])) : null
@@ -527,7 +551,7 @@ export class ConexionLocal {
         demora: p && typeof p.currentRoundTripTime === 'number' ? Math.round(p.currentRoundTripTime * 1000) : null,
         camino: !p ? null : tipos.includes('relay') ? 'intermediario' : tipos.every((x) => x === 'host' || x === 'prflx') ? 'local' : 'directo',
         kbps: a.t ? Math.max(0, Math.round(((bytes - a.bytes) * 8) / dt)) : 0,
-        perdida: a.t && llegaron + faltaron > 0 ? faltaron / (llegaron + faltaron) : 0,
+        perdida: huecos > 0 ? 0.1 : a.t && llegaron + faltaron > 0 ? faltaron / (llegaron + faltaron) : 0,
       },
     })
     // Conectado y con cámaras en vivo, pero no llega nada: el otro lado se colgó.

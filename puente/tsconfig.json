@@ -22,5 +22,9 @@
   "include": [
     "src/**/*.mts",
     "pruebas/**/*.mts"
+  ],
+  "exclude": [
+    "pruebas/tablet.test.mts",
+    "src/tablet"
   ]
 }

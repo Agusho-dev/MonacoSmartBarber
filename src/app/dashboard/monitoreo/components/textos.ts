@@ -1,14 +1,18 @@
 // Monitoreo: cómo se dice cada cosa. Módulo puro.
 
 import type { MotivoSinSenal } from '@/lib/monitoreo/protocolo'
-import type { SucursalUi } from '@/lib/monitoreo/tipos'
+import type { PuenteUi, SucursalUi } from '@/lib/monitoreo/tipos'
+
+/** Lo que conecta las cámaras de un local. Las dos van con «la». Sin vincular nada, lo normal es una tablet. */
+export type Aparato = 'tablet' | 'compu'
+export const aparatoDe = (p: PuenteUi | null | undefined): Aparato => (p?.vinculado && !p.equipo.esTablet ? 'compu' : 'tablet')
 
 /**
  * Qué le pasa a una cámara y qué hacer. Sin nombres de protocolos. `corto` es para
  * una baldosa de celular; `anduvo`, si alguna vez dio imagen: el mismo síntoma tiene
  * otra causa en una recién cargada que en una que venía andando.
  */
-export function explicarMotivo(m: MotivoSinSenal | null, anduvo = false): { que: string; corto: string; hacer: string } {
+export function explicarMotivo(m: MotivoSinSenal | null, anduvo: boolean, aparato: Aparato): { que: string; corto: string; hacer: string } {
   switch (m) {
     case 'credenciales':
       if (anduvo) return { que: 'La cámara ya no acepta su usuario y su clave', corto: 'Usuario o clave mal', hacer: 'Alguien cambió la «cuenta de la cámara» en la app de Mercusys, o la reinició de fábrica. Cargá acá la de ahora.' }
@@ -27,7 +31,7 @@ export function explicarMotivo(m: MotivoSinSenal | null, anduvo = false): { que:
     case 'cortada':
       return { que: 'Se le corta la señal', corto: 'Se le corta la señal', hacer: 'Casi siempre es el wifi: acercala al router o sacale lo que tenga adelante.' }
     default:
-      return { que: 'No contesta en la red del local', corto: 'No contesta', hacer: 'Fijate que esté enchufada y en el mismo wifi que la compu del local.' }
+      return { que: 'No contesta en la red del local', corto: 'No contesta', hacer: `Fijate que esté enchufada y en el mismo wifi que la ${aparato} del local.` }
   }
 }
 

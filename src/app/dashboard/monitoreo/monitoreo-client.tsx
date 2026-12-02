@@ -68,7 +68,7 @@ export function MonitoreoClient({ inicial }: Props) {
     return () => clearTimeout(r)
   }, [inicial.pulso, refrescarPulso])
 
-  /** Se agregó o se quitó una cámara, o se vinculó una compu: también cambia el permiso para mirar. */
+  /** Se agregó o se quitó una cámara, o se vinculó una tablet: también cambia el permiso para mirar. */
   const cambioLaConfiguracion = useCallback(() => {
     void refrescarDatos()
     void gestorMonitoreo().renovar()
@@ -245,7 +245,7 @@ function PrimerosPasos() {
     <div className="px-3 pb-5 lg:px-6">
       <h1 className="text-lg font-semibold">Conectá las cámaras de cada local</h1>
       <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-pretty text-muted-foreground">
-        Elegí una sucursal y seguí los pasos: vincular una compu que quede prendida ahí y elegir las cámaras, que aparecen solas. Son unos diez minutos por local, y hay que hacerlo una sola vez.
+        Elegí una sucursal y seguí los pasos: vincular la tablet de la entrada (o una compu que quede prendida) y elegir las cámaras, que aparecen solas. Son unos diez minutos por local, y hay que hacerlo una sola vez.
       </p>
     </div>
   )

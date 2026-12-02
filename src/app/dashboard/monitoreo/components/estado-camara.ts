@@ -5,8 +5,9 @@
 
 import type { MotivoSinSenal } from '@/lib/monitoreo/protocolo'
 import type { EstadoConexion, VistaCamara } from '@/lib/monitoreo/visor/conexion'
+import { puedeDescomprimir } from '@/lib/monitoreo/visor/foto'
 import type { CamaraUi, PuenteUi } from '@/lib/monitoreo/tipos'
-import { desdeCuando, explicarMotivo } from './textos'
+import { aparatoDe, desdeCuando, explicarMotivo } from './textos'
 
 export type EstadoBaldosa =
   | { tipo: 'bien' }
@@ -28,17 +29,24 @@ export function estadoDeBaldosa(op: {
   ahora: number
 }): EstadoBaldosa {
   const { camara, puente, conexion, vista, ahora } = op
-  if (!puente?.vinculado) return { tipo: 'falla', de: 'local', que: 'Sin compu vinculada', corto: 'Sin compu vinculada', detalle: null, hacer: `Vinculá una compu de ${op.nombreSucursal} para ver sus cámaras.` }
+  if (!puente?.vinculado) return { tipo: 'falla', de: 'local', que: 'Falta conectar este local', corto: 'Falta conectar este local', detalle: null, hacer: `Vinculá la tablet de ${op.nombreSucursal} (o una compu) para ver sus cámaras.` }
 
   // Con video, manda lo que dice el puente en vivo; sin video, lo último que se supo.
   const e = conexion === 'conectado' ? vista?.estado?.e : undefined
   if (e === 'sin_senal') {
     const motivo = vista?.estado?.m ?? null
     const ultima = vista?.ultimaImagen ? new Date(vista.ultimaImagen).toISOString() : camara.ultimoVivoAt
-    const m = explicarMotivo(motivo, ultima !== null)
+    const m = explicarMotivo(motivo, ultima !== null, aparatoDe(puente))
     return { tipo: 'falla', de: 'camara', que: m.que, corto: m.corto, detalle: desdeCuando(ultima, ahora, op.zona), hacer: m.hacer, motivo }
   }
-  if (conexion === 'conectado') return vista?.conImagen ? { tipo: 'bien' } : { tipo: 'cargando' }
+  if (conexion === 'conectado') {
+    if (vista?.conImagen) return { tipo: 'bien' }
+    // Una tablet manda el video como sale de la cámara: lo tiene que descomprimir este navegador.
+    if (puente.equipo.esTablet && !puedeDescomprimir()) {
+      return { tipo: 'falla', de: 'red', que: 'Este navegador no puede mostrar las cámaras', corto: 'Navegador desactualizado', detalle: null, hacer: 'Actualizalo, o abrí el panel en Chrome o Safari.' }
+    }
+    return { tipo: 'cargando' }
+  }
 
   // Si hace rato que no da señales, se dice ya; mientras tanto se sigue probando.
   if (conexion === 'sin_puente' || (!puente.enLinea && !vista?.foto && (conexion === null || conexion === 'conectando'))) {
@@ -47,8 +55,8 @@ export function estadoDeBaldosa(op: {
     return {
       tipo: 'falla',
       de: 'local',
-      que: `La compu de ${op.nombreSucursal} no está conectada`,
-      corto: 'La compu no está conectada',
+      que: `La ${aparatoDe(puente)} de ${op.nombreSucursal} no está conectada`,
+      corto: `La ${aparatoDe(puente)} no está conectada`,
       detalle: desdeCuando(puente.ultimoLatidoAt, ahora, op.zona),
       hacer: 'Fijate que esté prendida y con internet. Apenas vuelva, las cámaras vuelven solas.',
     }

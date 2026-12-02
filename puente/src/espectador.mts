@@ -76,13 +76,25 @@ export interface OpcionesEspectador {
   alCerrar: () => void
 }
 
+/** Lo que usa el puente de un espectador. En una tablet lo cumple tablet/espectador.mts. */
+export interface ContratoEspectador {
+  readonly n: string
+  readonly ids: string[]
+  readonly callado: number
+  negociar: () => Promise<void>
+  recibirIce: (lista: CandidatoIce[]) => void
+  cambiarPermisos: (p: PermisosDelEspectador) => void
+  avisarEstado: () => void
+  cerrar: () => void
+}
+
 /** Sin conectar en este tiempo, se abandona (el navegador reintenta). */
 const LIMITE_PARA_CONECTAR_MS = 20_000
 /** El navegador late cada 2 s. Callado este rato, se fue sin avisar (ICE tarda 30). */
 const CALLADO_MS = 12_000
 const TANDA_ICE_MS = 60
 
-export class Espectador {
+export class Espectador implements ContratoEspectador {
   readonly n: string
   conectado = false
   private readonly op: OpcionesEspectador
@@ -274,7 +286,7 @@ export class Espectador {
       return
     }
     const camara = this.camara(m.c)
-    if (!camara) return
+    if (!camara || m.t === 'refrescar') return
     if (m.t === 'ver') return this.videos.get(m.c)?.pedir(m.q)
 
     // De acá para abajo, todo mueve la cámara.

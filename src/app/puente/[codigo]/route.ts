@@ -1,30 +1,33 @@
-// GET /puente/<código> → el instalador del puente de cámaras (Monitoreo).
+// GET /puente/<código> → cómo se conecta un local con Monitoreo.
 //
 // Es pública y no toca la base: el código va adentro del texto y recién se usa
-// cuando la compu del local lo cambia por su secreto (api/monitoreo/puente/vincular).
-// Con PowerShell sale el de Windows; con curl, el de Mac y Linux. En un navegador
-// no hay nada para ver: explica qué hacer.
+// cuando la tablet o la compu lo cambia por su secreto (api/monitoreo/puente/vincular).
+// Con PowerShell sale el instalador de Windows; con curl, el de Mac y Linux; en un
+// navegador, la página para instalar la app en la tablet.
 
 import { limpiarCodigo } from '@/lib/monitoreo/codigo'
 import { esOrigenSeguro, instaladorUnix, instaladorWindows } from '@/lib/monitoreo/instalador'
+import { paginaTablet } from '@/lib/monitoreo/pagina-tablet'
 import { buildAppUrl } from '@/lib/app-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const texto = (cuerpo: string, status = 200) => new Response(cuerpo, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' } })
+const responder = (cuerpo: string, tipo: 'plain' | 'html', status = 200) =>
+  new Response(cuerpo, { status, headers: { 'Content-Type': `text/${tipo}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } })
 
 export async function GET(req: Request, { params }: { params: Promise<{ codigo: string }> }): Promise<Response> {
   const codigo = limpiarCodigo((await params).codigo)
   const servidor = await buildAppUrl()
   const agente = req.headers.get('user-agent') ?? ''
   const windows = /powershell/i.test(agente)
-  if (!codigo || !esOrigenSeguro(servidor)) {
+  const unix = /curl|wget/i.test(agente)
+  if (!esOrigenSeguro(servidor)) return responder('', 'plain', 500)
+  if (!windows && !unix) return responder(paginaTablet({ codigo, servidor, invalido: !codigo }), 'html', codigo ? 200 : 404)
+  if (!codigo) {
     // Un texto que, si llega a un intérprete, sólo dice qué pasó.
     const aviso = 'Ese codigo no es valido. Genera uno nuevo en Monitoreo y copia el comando entero.'
-    return texto(windows ? `Write-Host '${aviso}'\n` : `echo '${aviso}'\n`, windows || /curl|wget/i.test(agente) ? 200 : 404)
+    return responder(windows ? `Write-Host '${aviso}'\n` : `echo '${aviso}'\n`, 'plain')
   }
-  if (windows) return texto(instaladorWindows({ codigo, servidor }))
-  if (/curl|wget/i.test(agente)) return texto(instaladorUnix({ codigo, servidor }))
-  return texto('Esta direccion no se abre en el navegador: es parte del comando que se pega en la compu del local.\nCopialo entero desde el panel, en Monitoreo.\n')
+  return responder(windows ? instaladorWindows({ codigo, servidor }) : instaladorUnix({ codigo, servidor }), 'plain')
 }

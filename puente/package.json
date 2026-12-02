@@ -11,16 +11,19 @@
   "scripts": {
     "armar": "node armar.mjs",
     "verificar": "node armar.mjs --verificar",
-    "tipos": "tsc -p tsconfig.json",
+    "tipos": "tsc -p tsconfig.json && tsc -p tsconfig.tablet.json",
     "probar": "node --test pruebas/*.test.mts",
-    "camara": "node pruebas/camara-simulada.mts"
+    "camara": "node pruebas/camara-simulada.mts",
+    "app": "node android/armar.mjs"
   },
   "dependencies": {
     "@supabase/realtime-js": "2.98.0",
     "werift": "0.24.4"
   },
   "devDependencies": {
+    "@noble/hashes": "1.8.0",
     "@types/node": "24.10.1",
+    "buffer": "6.0.3",
     "esbuild": "0.25.0",
     "typescript": "5.9.3"
   }

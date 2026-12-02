@@ -49,3 +49,5 @@ scripts/juego/simulador/resultado.json
 
 # El puente de cámaras tiene sus propias dependencias (puente/package.json)
 /puente/node_modules
+/puente/android/build
+/puente/android/prueba.jks

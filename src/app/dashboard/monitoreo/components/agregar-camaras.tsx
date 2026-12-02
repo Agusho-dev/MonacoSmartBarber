@@ -15,6 +15,7 @@ import type { CamaraConfigUi } from '@/lib/monitoreo/tipos'
 import type { ConexionLocal } from '@/lib/monitoreo/visor/conexion'
 import type { CamaraHallada } from '@/lib/monitoreo/protocolo'
 import { cn } from '@/lib/utils'
+import type { Aparato } from './textos'
 
 const NOMBRES = ['Entrada', 'Sillones', 'Caja', 'Espera', 'Lavado']
 
@@ -23,6 +24,8 @@ const clave = (c: CamaraHallada) => `${c.host}:${c.puertoOnvif}`
 interface Props {
   sucursalId: string
   nombre: string
+  /** Quién las busca en la red del local. */
+  aparato: Aparato
   conexion: ConexionLocal | null
   cargadas: CamaraConfigUi[]
   /** Una cámara que ya anda, para usar su misma cuenta. */
@@ -30,9 +33,10 @@ interface Props {
   alTerminar: (agregadas: boolean) => void
 }
 
-export function AgregarCamaras({ sucursalId, nombre, conexion, cargadas, modelo, alTerminar }: Props) {
+export function AgregarCamaras({ sucursalId, nombre, aparato, conexion, cargadas, modelo, alTerminar }: Props) {
   const [halladas, setHalladas] = useState<CamaraHallada[]>([])
   const [buscando, setBuscando] = useState(true)
+  const [sinPermiso, setSinPermiso] = useState(false)
   const [vuelta, setVuelta] = useState(0)
   const [elegidas, setElegidas] = useState<ReadonlyMap<string, string>>(new Map())
   const [aMano, setAMano] = useState(false)
@@ -48,9 +52,10 @@ export function AgregarCamaras({ sucursalId, nombre, conexion, cargadas, modelo,
     if (!conexion) return
     const parar = conexion.buscar((b) => {
       setHalladas(b.lista)
+      setSinPermiso(b.sinPermiso)
       if (b.fin) setBuscando(false)
     })
-    // La compu contesta seguro en unos segundos; si no, que no quede girando.
+    // Contesta seguro en unos segundos; si no, que no quede girando.
     const limite = setTimeout(() => setBuscando(false), 20_000)
     return () => {
       parar()
@@ -167,11 +172,17 @@ export function AgregarCamaras({ sucursalId, nombre, conexion, cargadas, modelo,
         </ul>
       )}
 
-      {!buscando && nuevas.length === 0 && halladas.length === 0 && (
+      {!buscando && sinPermiso && (
+        <p className="text-[13px] leading-relaxed text-pretty text-amber-400">
+          La Mac no dejó que el programa mire la red. En esa Mac: Ajustes del Sistema → Privacidad y seguridad → Red local, y prendé «node». Después buscá otra vez.
+        </p>
+      )}
+
+      {!buscando && !sinPermiso && nuevas.length === 0 && halladas.length === 0 && (
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[13px] leading-relaxed text-muted-foreground">
-          <li>¿Está enchufada y en el mismo wifi que la compu de {nombre}? La MC210 usa sólo wifi de 2,4 GHz.</li>
+          <li>¿Está enchufada y en el mismo wifi que la {aparato} de {nombre}? La MC210 usa sólo wifi de 2,4 GHz.</li>
           <li>¿Tiene creada la «cuenta de la cámara»? Sin eso no comparte el video.</li>
-          <li>Si el wifi es «de invitados», la compu no la ve: pasala al wifi principal.</li>
+          <li>Si el wifi es «de invitados», la {aparato} no la ve: pasala al wifi principal.</li>
         </ul>
       )}
 

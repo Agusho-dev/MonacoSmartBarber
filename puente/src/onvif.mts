@@ -141,7 +141,8 @@ export class ClienteOnvif {
     const xml = await this.pedir(this.url(), '<tds:GetDeviceInformation/>')
     return {
       marca: texto(xml, 'Manufacturer') ?? '',
-      modelo: texto(xml, 'Model') ?? '',
+      // La MC210 se presenta como «Tapo MC210»: Tapo es otra marca de la misma fábrica.
+      modelo: (texto(xml, 'Model') ?? '').replace(/^Tapo (?=MC)/i, ''),
       version: texto(xml, 'FirmwareVersion') ?? '',
       serie: texto(xml, 'SerialNumber') ?? '',
     }

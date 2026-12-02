@@ -53,7 +53,7 @@ export function datosDelEquipo(): Record<string, string | number> {
   return {
     nombre: os.hostname().replace(/\.local$/, ''),
     // En Windows, os.version() dice «Windows 11 Pro»; en los demás, el núcleo.
-    so: process.platform === 'win32' ? os.version().slice(0, 60) : process.platform === 'darwin' ? 'macOS' : 'Linux',
+    so: process.platform === 'win32' || process.platform === 'android' ? os.version().slice(0, 60) : process.platform === 'darwin' ? 'macOS' : 'Linux',
     plataforma: `${process.platform} ${process.arch}`,
     node: process.version,
     ip: ip ?? '',
@@ -89,8 +89,12 @@ export function vincular(servidor: string, codigo: string): Promise<RespuestaVin
   return pegar(`${servidor}/api/monitoreo/puente/vincular`, { codigo, equipo: datosDelEquipo() })
 }
 
-export function latir(servidor: string, c: Credencial, cuerpo: { rev: string | null; camaras: ResumenCamara[]; arranco: number; vistos: number }): Promise<RespuestaLatido> {
-  return pegar(`${servidor}/api/monitoreo/puente/latido`, { ...cuerpo, version: VERSION, equipo: datosDelEquipo() }, `${c.id}.${c.secreto}`)
+export function latir(
+  servidor: string,
+  c: Credencial,
+  { mas, ...cuerpo }: { mas?: Record<string, string>; rev: string | null; camaras: ResumenCamara[]; arranco: number; vistos: number },
+): Promise<RespuestaLatido> {
+  return pegar(`${servidor}/api/monitoreo/puente/latido`, { ...cuerpo, version: VERSION, equipo: { ...datosDelEquipo(), ...mas } }, `${c.id}.${c.secreto}`)
 }
 
 export async function bajarPrograma(servidor: string, ruta: string): Promise<Buffer> {

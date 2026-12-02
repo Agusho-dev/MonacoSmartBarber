@@ -46,7 +46,8 @@ export interface PuenteUi {
   enLinea: boolean
   ultimoLatidoAt: string | null
   vinculadoAt: string | null
-  equipo: { nombre: string; so: string; ip: string }
+  /** `limitada`: una tablet a la que Android puede cortar para ahorrar batería. */
+  equipo: { nombre: string; so: string; ip: string; esTablet: boolean; limitada: boolean }
   alDia: boolean
 }
 

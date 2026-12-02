@@ -305,8 +305,9 @@ El detalle está en `../.claude/rules/juego.md`. Lo mínimo: `/juego` es públic
 
 El detalle está en `../.claude/rules/monitoreo.md` y el programa del local en `puente/README.md`. Lo mínimo:
 - Las MC210 sólo entregan video adentro del wifi del local. En una compu de cada sucursal corre el **puente** (`puente/`, proyecto de Node aparte que no entra en el build), que las lee y manda el video directo al navegador por WebRTC. El video no pasa por Vercel ni por Supabase y no se graba; por Realtime viajan sólo las señales y las fotos sueltas (la primera imagen y el respaldo).
-- Servidor en `src/lib/monitoreo/*`, conexión del navegador en `src/lib/monitoreo/visor/*`, acciones en `src/lib/actions/monitoreo.ts`, rutas en `src/app/api/monitoreo/*` y el instalador en `/puente/<código>`. La única puerta es `accesoMonitoreo()`.
-- Cambiar `puente/src` exige `npm run armar` en `puente/` y commitear `public/puente/puente.mjs` con `src/lib/monitoreo/programa.json`. Con el deploy, los puentes se actualizan solos.
+- Cada local lo conecta una tablet Android (la de la entrada, con la app «Cámaras Monaco») o una compu. Las dos corren `puente/src`.
+- Servidor en `src/lib/monitoreo/*`, conexión del navegador en `src/lib/monitoreo/visor/*`, acciones en `src/lib/actions/monitoreo.ts`, rutas en `src/app/api/monitoreo/*`. `/puente/<código>` es el instalador para una compu (curl o PowerShell) y la página para instalar la app en una tablet (navegador). La única puerta es `accesoMonitoreo()`.
+- Cambiar `puente/src` exige `npm run armar` en `puente/` y commitear todo lo que genera (`public/puente/*` y `src/lib/monitoreo/programa.json`). Con el deploy, los puentes se actualizan solos. La app de Android (`puente/android`) sólo se vuelve a armar si cambia su Java.
 - Las tablas `monitoreo_*` tienen RLS y cero policies. Las claves de las cámaras van cifradas y sólo las recibe el puente de esa sucursal.
 
 ### Tex y la conciliación con Mercado Pago (oct/2026, migraciones 227–230)

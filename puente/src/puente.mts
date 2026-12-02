@@ -9,7 +9,6 @@
 // rehace la conexión con el panel y se actualiza cuando nadie está mirando.
 // =============================================================================
 
-import { createHash } from 'node:crypto'
 import type { RTCIceServer } from 'werift'
 import { buscarEnElLocal, marcaDe, mudanzas, preguntarA } from './buscador.mts'
 import { Camara, type ConfigCamara } from './camara.mts'
@@ -17,8 +16,8 @@ import { Espectador, type PermisosDelEspectador } from './espectador.mts'
 import { esDireccionDelLocal } from '../../src/lib/monitoreo/direccion.ts'
 import type { Orden, PermisoDeCamara } from '../../src/lib/monitoreo/firma.ts'
 import { buscarCamaras } from './onvif.mts'
-import { bajarPrograma, ErrorPanel, latir, type Credencial, type RespuestaLatido } from './panel.mts'
-import { PROTOCOLO, leerSenalDelVisor, type CamaraHallada, type SenalDelPuente, type SenalDelVisor } from '../../src/lib/monitoreo/protocolo.ts'
+import { ErrorPanel, latir, type Credencial, type RespuestaLatido } from './panel.mts'
+import { PROTOCOLO, leerSenalDelVisor, type CamaraHallada, type EstadoVivo, type SenalDelPuente, type SenalDelVisor } from '../../src/lib/monitoreo/protocolo.ts'
 import { log } from './registro.mts'
 import { Senales, type Entrada } from './senales.mts'
 import { VERSION } from './version.mts'
@@ -157,16 +156,18 @@ class Sesion {
     if (!this.gestionar || this.buscando) return
     this.buscando = true
     const lista: CamaraHallada[] = []
+    let sinPermiso = false
     try {
-      await buscarEnElLocal((c) => {
+      ;({ sinPermiso } = await buscarEnElLocal((c) => {
         lista.push(c)
         this.mandar({ t: 'halladas', lista: [...lista], fin: false })
-      })
+      }))
+      if (sinPermiso) log('La Mac no deja mirar la red: Ajustes del Sistema → Privacidad y seguridad → Red local → prender «node».')
     } catch (e) {
       log('La búsqueda de cámaras falló:', e instanceof Error ? e.message : String(e))
     } finally {
       this.buscando = false
-      this.mandar({ t: 'halladas', lista, fin: true })
+      this.mandar({ t: 'halladas', lista, fin: true, ...(sinPermiso ? { aviso: 'sin_permiso' as const } : {}) })
     }
   }
 }
@@ -176,12 +177,26 @@ class Sesion {
 export interface OpcionesPuente {
   servidor: string
   credencial: Credencial
-  /** El programa nuevo, ya verificado. Quien lo recibe reinicia el puente. */
-  alActualizar?: (programa: Buffer, sha256: string) => void
+  /** Lo que haya para contar del aparato en el latido, además de lo de siempre. */
+  masDelEquipo?: () => Record<string, string>
+  /** Hay una versión nueva y es buen momento: bajarla, ponerla y empezar de nuevo. */
+  alActualizar?: (p: RespuestaLatido['programa']) => Promise<void>
   /** Versiones que ya se probaron y no anduvieron. */
   descartadas?: ReadonlySet<string>
   /** Cada latido bueno: el supervisor sabe que esta versión sirve. */
   alLatir?: () => void
+}
+
+/** Cómo está todo, para mostrarlo en el aparato. */
+export interface Situacion {
+  organizacion: string
+  sucursal: string
+  /** El panel ya no reconoce a este aparato. */
+  desvinculado: boolean
+  /** Se puede mirar desde el panel. */
+  conectado: boolean
+  mirando: number
+  camaras: { nombre: string; estado: string; motivo: string | null }[]
 }
 
 export class Puente {
@@ -201,6 +216,7 @@ export class Puente {
   private ultimaBusqueda = 0
   private perdidasDesde = new Map<string, number>()
   private parado = false
+  private quien = { organizacion: '', sucursal: '' }
   private bajando = false
   private hayNuevaDesde = 0
 
@@ -213,6 +229,16 @@ export class Puente {
     let n = 0
     for (const s of this.sesiones.values()) n += s.espectadores.size
     return n
+  }
+
+  get situacion(): Situacion {
+    return {
+      ...this.quien,
+      desvinculado: this.desvinculado,
+      conectado: this.senales?.unido === true && this.fallos === 0,
+      mirando: this.mirando,
+      camaras: [...this.camaras.values()].map((c) => ({ nombre: c.config.nombre, estado: c.estado, motivo: c.motivo })),
+    }
   }
 
   soltarCallado(): boolean {
@@ -266,6 +292,7 @@ export class Puente {
     try {
       const antes = Date.now()
       const r = await latir(this.op.servidor, this.op.credencial, {
+        mas: this.op.masDelEquipo?.(),
         rev: this.rev,
         camaras: [...this.camaras.values()].map((c) => c.resumen()),
         arranco: this.arranco,
@@ -277,6 +304,7 @@ export class Puente {
       if (this.fallos > 0 || this.rev === null) log(`Vinculado con ${r.organizacion} · ${r.sucursal}.`)
       this.fallos = 0
       this.desvinculado = false
+      this.quien = { organizacion: r.organizacion, sucursal: r.sucursal }
       proximo = Math.max(process.env.PUENTE_PRUEBAS === '1' ? 300 : 10_000, r.proximoMs)
       this.aplicar(r)
       this.op.alLatir?.()
@@ -357,10 +385,13 @@ export class Puente {
     if (hayNuevas) for (const s of this.sesiones.values()) s.anunciar()
   }
 
+  private readonly anotado = new WeakMap<Camara, EstadoVivo>()
   private cambioCamara(c: Camara): void {
     for (const s of this.sesiones.values()) for (const e of s.espectadores.values()) e.avisarEstado()
     const e = c.estado
-    if (e !== 'conectando') log(`${c.config.nombre}: ${e === 'en_vivo' ? 'en vivo' : `sin señal. ${c.resumen().detalle ?? ''}`}`)
+    // También avisa cuando se sabe que puede girar: eso no es noticia para el registro.
+    if (e !== 'conectando' && this.anotado.get(c) !== e) log(`${c.config.nombre}: ${e === 'en_vivo' ? 'en vivo' : `sin señal. ${c.resumen().detalle ?? ''}`}`)
+    this.anotado.set(c, e)
     if (e === 'en_vivo') void this.averiguarQuienEs(c)
     this.latirPronto(1500)
   }
@@ -469,13 +500,8 @@ export class Puente {
     if (!p || this.bajando || this.parado || !this.op.alActualizar || !this.hayNuevaDesde) return
     if (this.mirando > 0 && performance.now() - this.hayNuevaDesde < ACTUALIZAR_A_MAS_TARDAR_MS) return
     this.bajando = true
-    bajarPrograma(this.op.servidor, p.ruta)
-      .then((b) => {
-        const sha = createHash('sha256').update(b).digest('hex')
-        if (sha !== p.sha256) throw new Error('el archivo no coincide con su huella')
-        log(`Instalando la versión ${p.version}.`)
-        this.op.alActualizar!(b, sha)
-      })
+    this.op
+      .alActualizar(p)
       .catch((e: unknown) => {
         log('No se pudo actualizar:', e instanceof Error ? e.message : String(e))
         this.hayNuevaDesde = 0

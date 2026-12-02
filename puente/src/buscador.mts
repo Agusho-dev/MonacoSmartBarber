@@ -32,16 +32,17 @@ export function vecinos(interfaces = os.networkInterfaces()): string[] {
   return [...salida]
 }
 
-function abierto(host: string, puerto: number, esperaMs: number): Promise<boolean> {
+/** `sin_camino`: el sistema ni siquiera lo intentó. */
+function probar(host: string, puerto: number, esperaMs: number): Promise<'abierto' | 'cerrado' | 'sin_camino'> {
   return new Promise((ok) => {
     const s = net.connect({ host, port: puerto })
-    const fin = (r: boolean) => {
+    const fin = (r: 'abierto' | 'cerrado' | 'sin_camino') => {
       s.destroy()
       ok(r)
     }
-    s.setTimeout(esperaMs, () => fin(false))
-    s.once('connect', () => fin(true))
-    s.once('error', () => fin(false))
+    s.setTimeout(esperaMs, () => fin('cerrado'))
+    s.once('connect', () => fin('abierto'))
+    s.once('error', (e: NodeJS.ErrnoException) => fin(e.code === 'EHOSTUNREACH' ? 'sin_camino' : 'cerrado'))
   })
 }
 
@@ -94,8 +95,16 @@ export const marcaDe = (c: { nombre: string; modelo: string }): string => {
   return c.nombre
 }
 
-/** Avisa cada cámara apenas aparece; termina cuando no queda nada por probar. */
-export async function buscarEnElLocal(alHallar: (c: CamaraHallada) => void, op: { barrer?: boolean } = {}): Promise<void> {
+/**
+ * Avisa cada cámara apenas aparece; termina cuando no queda nada por probar.
+ *
+ * Contesta `sinPermiso` si la Mac no deja que el programa mire su red («Red local», en
+ * los ajustes): ahí NINGUNA dirección se puede ni intentar, y la del router siempre se
+ * puede. Sin este aviso, parece que no hubiera cámaras.
+ */
+export async function buscarEnElLocal(alHallar: (c: CamaraHallada) => void, op: { barrer?: boolean } = {}): Promise<{ sinPermiso: boolean }> {
+  let probadas = 0
+  let sinCamino = 0
   const vistas = new Set<string>()
   const avisar = (c: CamaraHallada) => {
     const clave = `${c.host}:${c.puertoOnvif}`
@@ -112,7 +121,10 @@ export async function buscarEnElLocal(alHallar: (c: CamaraHallada) => void, op: 
     await Promise.all(
       Array.from({ length: A_LA_VEZ }, async () => {
         for (let host = cola.shift(); host; host = cola.shift()) {
-          if (!(await abierto(host, PUERTO_ONVIF, 450))) continue
+          const r = await probar(host, PUERTO_ONVIF, 450)
+          probadas++
+          if (r === 'sin_camino') sinCamino++
+          if (r !== 'abierto') continue
           const quien = await preguntarA(host)
           avisar(quien ? deEncontrada(quien) : { identidad: null, host, puertoOnvif: PUERTO_ONVIF, marca: '', modelo: '' })
         }
@@ -120,4 +132,5 @@ export async function buscarEnElLocal(alHallar: (c: CamaraHallada) => void, op: 
     )
   })()
   await Promise.all([porMulticast, porBarrido])
+  return { sinPermiso: process.platform === 'darwin' && vistas.size === 0 && probadas > 0 && sinCamino === probadas }
 }

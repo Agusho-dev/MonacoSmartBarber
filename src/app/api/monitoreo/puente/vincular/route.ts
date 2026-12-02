@@ -50,7 +50,7 @@ export async function POST(req: Request): Promise<Response> {
     .maybeSingle()
   if (error) {
     console.error('[monitoreo] vincular:', error.message)
-    return falla(500, 'No pudimos vincular la compu. Probá de nuevo en un minuto.')
+    return falla(500, 'No pudimos vincularla. Probá de nuevo en un minuto.')
   }
   if (!data) return falla(404, 'El código venció o ya se usó. Generá uno nuevo en Monitoreo.')
   after(() => despedirPuente(antes?.secreto_cifrado))

@@ -4,10 +4,12 @@
 //   trabajar                                           el puente (lo llama el supervisor)
 //   estado · buscar · desinstalar                      para revisar a mano
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { buscarEnElLocal } from './buscador.mts'
 import { desinstalar, instalar } from './instalar.mts'
+import { bajarPrograma } from './panel.mts'
 import { Puente } from './puente.mts'
 import { log, registrarEn } from './registro.mts'
 import { archivos, carpetaPorDefecto, escribir, leerConfiguracion, leerDescartadas } from './rutas.mts'
@@ -35,9 +37,13 @@ async function trabajar(): Promise<void> {
     descartadas: leerDescartadas(carpeta),
     alLatir: () => process.send?.({ t: 'sano' }),
     alActualizar: process.send
-      ? (programa) => {
-          escribir(archivos(carpeta).nuevo, programa, 0o644)
-          void puente.parar().then(() => process.exit(SALIDA_ACTUALIZAR))
+      ? async (p) => {
+          const b = await bajarPrograma(config.servidor, p.ruta)
+          if (createHash('sha256').update(b).digest('hex') !== p.sha256) throw new Error('el archivo no coincide con su huella')
+          log(`Instalando la versión ${p.version}.`)
+          escribir(archivos(carpeta).nuevo, b, 0o644)
+          await puente.parar()
+          process.exit(SALIDA_ACTUALIZAR)
         }
       : undefined,
   })
@@ -71,7 +77,8 @@ async function main(): Promise<void> {
     case 'buscar': {
       console.log('Buscando cámaras en esta red...')
       let n = 0
-      await buscarEnElLocal((c) => console.log(`  ${++n}. ${c.marca || 'Cámara'} ${c.modelo} en ${c.host} (ONVIF ${c.puertoOnvif})`))
+      const { sinPermiso } = await buscarEnElLocal((c) => console.log(`  ${++n}. ${c.marca || 'Cámara'} ${c.modelo} en ${c.host} (ONVIF ${c.puertoOnvif})`))
+      if (sinPermiso) return console.log('La Mac no deja que este programa mire la red. Ajustes del Sistema → Privacidad y seguridad → Red local: prendé «node» (o la Terminal).')
       return console.log(n ? `${n === 1 ? 'Apareció una cámara' : `Aparecieron ${n} cámaras`}.` : 'No apareció ninguna. ¿Están en esta misma red y con la «cuenta de la cámara» creada en la app?')
     }
     default: {

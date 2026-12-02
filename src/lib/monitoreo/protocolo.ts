@@ -68,7 +68,8 @@ export type SenalDelPuente =
   | { t: 'rechazo'; n: string; motivo: 'vencida' | 'llena' | 'error' }
   /** Un cuadro clave H.264 (Annex B, base64) con su códec para WebCodecs; `d` null = sin señal. */
   | { t: 'foto'; c: string; w: number; h: number; k: string; d: string | null }
-  | { t: 'halladas'; lista: CamaraHallada[]; fin: boolean }
+  /** `sin_permiso`: la Mac no deja que el programa mire su red. */
+  | { t: 'halladas'; lista: CamaraHallada[]; fin: boolean; aviso?: 'sin_permiso' }
 
 export interface EstadoDeCamara {
   c: string
@@ -98,6 +99,8 @@ export type ControlDelVisor =
   | { t: 'guardar'; c: string; nombre: string }
   | { t: 'olvidar'; c: string; p: string }
   | { t: 'oir'; c: string | null }
+  /** (Tablet) Se perdió el hilo del video: mandar de nuevo desde el último cuadro clave. */
+  | { t: 'refrescar'; c: string }
   | { t: 'latido'; n: number }
 
 /** Control: lo que contesta el puente. */
@@ -161,7 +164,7 @@ export function leerSenalDelPuente(v: unknown): SenalDelPuente | null {
         ? [{ identidad: typeof x.identidad === 'string' ? x.identidad.slice(0, 120) : null, host: x.host, puertoOnvif: Number(x.puertoOnvif) || 2020, marca: texto(x.marca), modelo: texto(x.modelo) }]
         : [],
     )
-    return { t: 'halladas', lista, fin: v.fin === true }
+    return { t: 'halladas', lista, fin: v.fin === true, ...(v.aviso === 'sin_permiso' ? { aviso: 'sin_permiso' as const } : {}) }
   }
   if (!esId(v.n)) return null
   if (v.t === 'respuesta' && esSdp(v.sdp)) return { t: 'respuesta', n: v.n, sdp: v.sdp }
@@ -193,6 +196,8 @@ export function leerControlDelVisor(texto: unknown): ControlDelVisor | null {
       return esVelocidad(v.x) && esVelocidad(v.y) ? { t: v.t, c: v.c, x: v.x, y: v.y } : null
     case 'parar':
       return { t: 'parar', c: v.c }
+    case 'refrescar':
+      return { t: 'refrescar', c: v.c }
     case 'posiciones':
       return { t: 'posiciones', c: v.c }
     case 'ir':

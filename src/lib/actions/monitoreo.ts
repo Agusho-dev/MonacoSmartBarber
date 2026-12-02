@@ -70,9 +70,9 @@ export async function obtenerConfiguracion(sucursalId: string): Promise<Resultad
   }
 }
 
-// ── La compu del local ──────────────────────────────────────────────────────
+// ── La tablet o la compu del local ──────────────────────────────────────────────────────
 
-export async function crearCodigo(sucursalId: string): Promise<Resultado<{ codigo: string; venceEnMs: number; comandos: Record<SistemaLocal, string> }>> {
+export async function crearCodigo(sucursalId: string): Promise<Resultado<{ codigo: string; enlace: string; venceEnMs: number; comandos: Record<SistemaLocal, string> }>> {
   try {
     const acceso = await administrar(sucursalId)
     if (!acceso) return SIN_PERMISO
@@ -96,7 +96,7 @@ export async function crearCodigo(sucursalId: string): Promise<Resultado<{ codig
       )
     if (error) throw new Error(error.message)
     const d = { codigo, servidor }
-    return { ok: true, codigo, venceEnMs: MINUTOS_CODIGO * 60_000, comandos: { windows: comandoInstalar('windows', d), mac: comandoInstalar('mac', d), linux: comandoInstalar('linux', d) } }
+    return { ok: true, codigo, enlace: `${servidor}/puente/${codigo}`, venceEnMs: MINUTOS_CODIGO * 60_000, comandos: { windows: comandoInstalar('windows', d), mac: comandoInstalar('mac', d), linux: comandoInstalar('linux', d) } }
   } catch (e) {
     return fallo('código', e, 'No pudimos generar el código. Probá de nuevo.')
   }
@@ -117,7 +117,7 @@ export async function desvincularPuente(sucursalId: string): Promise<Resultado> 
     await despedirPuente(antes?.secreto_cifrado)
     return { ok: true }
   } catch (e) {
-    return fallo('desvincular', e, 'No pudimos desvincular la compu.')
+    return fallo('desvincular', e, 'No pudimos desvincularla. Probá de nuevo.')
   }
 }
 

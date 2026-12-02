@@ -3,12 +3,12 @@
 //
 // Habla lo mismo que la real (FAQ 1168 de Mercusys y la ficha de la MC210):
 //   - RTSP en un puerto propio (la real usa 554) con usuario y clave por Digest:
-//     /stream1 (2304×1296, H.264 High, 15 cps) y /stream2 (640×360), con audio
+//     /stream1 (2304×1296, H.264 High, 15 cps) y /stream2 (640×360; la real, 1280×720), con audio
 //     G.711 A-law y la pista «application/TP-LINK» que mandan las cámaras de esa
 //     familia y que hay que ignorar.
 //   - ONVIF (la real usa el 2020) con WS-Security: datos del equipo, perfiles,
 //     giro (ContinuousMove, RelativeMove, Stop) y posiciones guardadas.
-//   - WS-Discovery por multicast, para el buscador de cámaras.
+//   - WS-Discovery, para el buscador de cámaras (a toda la red, sólo con --anunciada).
 //
 // El giro SE VE: la escena es una foto más grande que el cuadro y el giro mueve
 // el recorte. Arriba a la izquierda va la hora con milésimas, para medir demora.
@@ -48,6 +48,8 @@ const { values: op } = parseArgs({
     solo: { type: 'boolean', default: false },
     /** Sin responder al buscador (como una cámara en otra subred). */
     oculta: { type: 'boolean', default: false },
+    /** Contesta cuando se pregunta a toda la red. Si en esa red hay un puente de verdad, le aparece como una más. */
+    anunciada: { type: 'boolean', default: false },
     mac: { type: 'string', default: 'a8:42:a1:00:00:01' },
   },
 })
@@ -477,6 +479,7 @@ if (!op.oculta) {
     setTimeout(() => s.send(r, de.port, de.address), 20 + Math.random() * 200)
   })
   s.bind(3702, () => {
+    if (!op.anunciada) return
     for (const lista of Object.values(os.networkInterfaces()))
       for (const i of lista ?? []) if (i.family === 'IPv4') try { s.addMembership('239.255.255.250', i.address) } catch { /* una interfaz sin multicast */ }
   })

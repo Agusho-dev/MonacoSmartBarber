@@ -8,7 +8,7 @@ import { createAdminClient } from '@/lib/supabase/server'
 import { getActiveTimezone } from '@/lib/i18n'
 import { getLocalDayBounds } from '@/lib/time-utils'
 import type { AccesoMonitoreo } from './acceso'
-import { PROGRAMA_PUENTE } from './programa'
+import { programaPara } from './programa'
 import type { EstadoVivo, MotivoSinSenal } from './protocolo'
 import { PUENTE_EN_LINEA_MS, type BarberoPulso, type CamaraConfigUi, type CamaraUi, type DatosMonitoreo, type Pulso, type PuenteUi, type SucursalUi } from './tipos'
 
@@ -54,13 +54,14 @@ interface FilaPuenteUi {
 
 function aPuenteUi(f: FilaPuenteUi): PuenteUi {
   const e = f.equipo ?? {}
+  const plataforma = String(e.plataforma ?? '')
   return {
     vinculado: f.secreto_cifrado !== null,
     enLinea: f.secreto_cifrado !== null && !!f.ultimo_latido_at && Date.now() - Date.parse(f.ultimo_latido_at) < PUENTE_EN_LINEA_MS,
     ultimoLatidoAt: f.ultimo_latido_at,
     vinculadoAt: f.vinculado_at,
-    equipo: { nombre: String(e.nombre ?? ''), so: String(e.so ?? ''), ip: String(e.ip ?? '') },
-    alDia: f.version === null || f.version === PROGRAMA_PUENTE.version || f.version === 'desarrollo',
+    equipo: { nombre: String(e.nombre ?? ''), so: String(e.so ?? ''), ip: String(e.ip ?? ''), esTablet: plataforma.startsWith('android'), limitada: e.bateria === 'limitada' },
+    alDia: f.version === null || f.version === programaPara(plataforma).version || f.version === 'desarrollo',
   }
 }
 

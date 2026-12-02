@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ConexionLocal } from '@/lib/monitoreo/visor/conexion'
 import { cn } from '@/lib/utils'
-import { useDeAFotos, useEstadoConexion, useVistaCamara } from './hooks'
+import { useDeAFotos, useStream, useVistaCamara } from './hooks'
 
 interface Props {
   conexion: ConexionLocal | null
@@ -24,12 +24,9 @@ interface Props {
 export function VideoCamara({ conexion, camaraId, className, ajuste = 'cubrir', arrancarDe, alMontar }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const lienzo = useRef<HTMLCanvasElement>(null)
-  // El stream cambia de objeto sólo cuando se arma otra conexión, y eso siempre
-  // viene con un cambio de estado, que es a lo que está suscripto.
-  const estado = useEstadoConexion(conexion)
   const vista = useVistaCamara(conexion, camaraId)
   const deAFotos = useDeAFotos(conexion)
-  const stream = estado ? (conexion?.stream(camaraId) ?? null) : null
+  const stream = useStream(conexion, camaraId)
   const [listoDe, setListoDe] = useState<MediaStream | null>(null)
   const listo = stream !== null && listoDe === stream
   const foto = vista?.foto ?? 0
