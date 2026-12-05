@@ -78,6 +78,13 @@ export const PERMISSION_CATEGORIES: Record<string, PermissionCategory> = {
         permissions: {
             'caja.view': 'Ver caja diaria (tickets, totales por método, cierres)',
             'caja.export': 'Exportar reportes de caja (CSV/ZIP)',
+            'caja.cierre': 'Cerrar la caja de efectivo con arqueo',
+        },
+    },
+    historial: {
+        label: 'Historial',
+        permissions: {
+            'historial.view': 'Ver el historial de acciones del equipo',
         },
     },
     comprobantes: {
@@ -260,6 +267,9 @@ export const PERMISSION_DESCRIPTIONS: Record<string, string> = {
 
     'caja.view': 'Permite ver la caja del día: tickets cobrados, totales por método de pago y cierres de barberos.',
     'caja.export': 'Permite exportar los reportes de caja a CSV o ZIP (por barbero o por período).',
+    'caja.cierre': 'Permite hacer el cierre de la caja de efectivo de sus sucursales: ve cuánto debería haber en el cajón (cambio, cobros y propinas en efectivo, gastos pagados en efectivo), cuenta los billetes y deja registrado el arqueo, la diferencia y lo que se retira. Sólo el efectivo: no da acceso al resto de la Caja (transferencias, tarjetas, cuentas).',
+
+    'historial.view': 'Permite ver quién hizo qué en la fila, los descansos y la caja: clientes agregados, movidos o sacados de la fila, cortes iniciados o cobrados desde el dashboard, descansos dados, aprobados o cancelados, cierres de caja y cambios en el equipo (altas, roles, accesos y bajas). El registro no se puede editar ni borrar.',
 
     'comprobantes.view': 'Permite ver el tablero de conciliación: cruza cada cobro por transferencia contra su comprobante escaneado.',
     'comprobantes.manage': 'Permite conciliar comprobantes a mano, marcar problemas y elegir el motor de lectura (IA/OCR).',

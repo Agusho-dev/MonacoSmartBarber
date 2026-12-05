@@ -140,3 +140,87 @@ export function playAsesoriaChime(): void {
     // noop
   }
 }
+
+/**
+ * Alarma del cartel «Tu cliente te está esperando» (pedido del dueño, 5/dic/2026:
+ * «que haga ruido fuerte y constante»). Antes era un pitido senoidal suave cada
+ * 3 s, con un AudioContext propio que se creaba recién al salir el cartel: si
+ * nadie había tocado esa tablet desde la última recarga, Chrome lo dejaba mudo.
+ *
+ * Ahora suena SIN PARAR mientras el cartel esté a la vista: un «pi-po-pi» de
+ * onda cuadrada cada segundo (≈2,6 y 2 kHz, la zona donde el oído es más
+ * sensible y donde rinde más el parlante chico de una tablet), al máximo que da
+ * el compresor sin romperse. Usa el AudioContext COMPARTIDO, el que despierta
+ * `primeAudioContext` con cualquier toque del panel y del propio cartel.
+ *
+ * El volumen de multimedia de la tablet manda por encima de todo esto: con la
+ * tablet en silencio no hay forma de que una página suene.
+ *
+ * Devuelve la función que la apaga (para el cleanup de un efecto).
+ */
+export function iniciarAlarmaFuerte(): () => void {
+  let apagada = false
+  let salida: { compresor: DynamicsCompressorNode; volumen: GainNode } | null = null
+
+  const armarSalida = (ctx: AudioContext) => {
+    if (salida) return salida
+    const compresor = ctx.createDynamicsCompressor()
+    compresor.threshold.value = -14
+    compresor.knee.value = 6
+    compresor.ratio.value = 12
+    compresor.attack.value = 0.002
+    compresor.release.value = 0.12
+    const volumen = ctx.createGain()
+    volumen.gain.value = 0.95
+    volumen.connect(compresor)
+    compresor.connect(ctx.destination)
+    salida = { compresor, volumen }
+    return salida
+  }
+
+  const rafaga = () => {
+    if (apagada) return
+    const ctx = getAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    try {
+      const { volumen } = armarSalida(ctx)
+      const t0 = ctx.currentTime + 0.02
+      ;[2600, 2000, 2600].forEach((frecuencia, i) => {
+        const inicio = t0 + i * 0.22
+        const osc = ctx.createOscillator()
+        const envolvente = ctx.createGain()
+        osc.type = 'square'
+        osc.frequency.value = frecuencia
+        envolvente.gain.setValueAtTime(0.0001, inicio)
+        envolvente.gain.exponentialRampToValueAtTime(1, inicio + 0.008)
+        envolvente.gain.setValueAtTime(1, inicio + 0.16)
+        envolvente.gain.exponentialRampToValueAtTime(0.0001, inicio + 0.185)
+        osc.connect(envolvente)
+        envolvente.connect(volumen)
+        osc.start(inicio)
+        osc.stop(inicio + 0.2)
+      })
+    } catch {
+      // noop
+    }
+    vibrate([180, 60, 180, 60, 180])
+  }
+
+  rafaga()
+  const intervalo = setInterval(rafaga, 1000)
+
+  return () => {
+    apagada = true
+    clearInterval(intervalo)
+    if (salida) {
+      try {
+        salida.volumen.disconnect()
+        salida.compresor.disconnect()
+      } catch {
+        // noop
+      }
+      salida = null
+    }
+  }
+}

@@ -12,6 +12,7 @@ import { PlanCompareGrid } from './plan-compare-grid'
 import { CancelReactivateButtons } from './cancel-reactivate-buttons'
 import { RenewButton } from './renew-button'
 import { CancelRequestButton } from './cancel-request-button'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +26,7 @@ function daysFromNow(iso: string): number {
 }
 
 export default async function BillingPage() {
+  await exigirAccesoARuta('/dashboard/billing')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

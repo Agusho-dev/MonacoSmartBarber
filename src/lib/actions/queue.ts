@@ -27,6 +27,7 @@ import {
   type LineaValidada,
 } from '@/lib/productos/venta'
 import { vincularFotosDelCobro } from '@/lib/fotos-corte/servidor'
+import { registrarEnHistorial, resolverActorHistorial } from '@/lib/historial/registrar'
 
 /**
  * Resuelve si el cliente ya tiene lugar en la fila, distinguiendo **esta** sucursal
@@ -787,6 +788,30 @@ export async function checkinClient(formData: FormData) {
 
   revalidatePath('/checkin')
   revalidatePath('/barbero/fila')
+
+  // Historial (mig 243): sólo el alta a mano desde el dashboard (que manda
+  // `origen = 'staff'`). El kiosko no se registra —es el cliente anotándose
+  // solo— y no paga ni una consulta de más: la pregunta de quién fue ni se hace.
+  // La identidad igual la decide `resolverActorHistorial` (sesión y pantalla),
+  // no el campo del formulario.
+  const actorHistorial =
+    signupSource === 'staff'
+      ? await resolverActorHistorial(supabase, branchResult.organization_id, { soloDashboard: true })
+      : null
+  if (actorHistorial) {
+    registrarEnHistorial({
+      orgId: branchResult.organization_id,
+      branchId,
+      accion: 'cliente_agregado',
+      actor: actorHistorial,
+      queueEntryId: queueEntry.id,
+      clientId,
+      barberId,
+      detalle: { cliente: name || null },
+      nombres: { barbero: barberId },
+    })
+  }
+
   return { success: true, position, queueEntryId: queueEntry.id, clientId, asesoria: asesoriaQueda }
 }
 
@@ -799,7 +824,7 @@ export async function startService(queueEntryId: string, barberId: string) {
   // Obtener la entrada para validar que la sucursal pertenece a la org activa
   const { data: entry } = await supabase
     .from('queue_entries')
-    .select('branch_id, appointment_id')
+    .select('branch_id, appointment_id, client_id')
     .eq('id', queueEntryId)
     .maybeSingle()
 
@@ -846,6 +871,21 @@ export async function startService(queueEntryId: string, barberId: string) {
       .in('status', ['scheduled', 'confirmed', 'checked_in'])
     if (turnoError) console.error('[startService] turno en curso', { queueEntryId, error: turnoError.message })
     revalidatePath('/dashboard/turnos/agenda')
+  }
+
+  // Historial (mig 243): el inicio desde el tablero del dashboard.
+  const actorHistorial = await resolverActorHistorial(supabase, orgAccess, { soloDashboard: true })
+  if (actorHistorial) {
+    registrarEnHistorial({
+      orgId: orgAccess,
+      branchId: entry.branch_id,
+      accion: 'corte_iniciado',
+      actor: actorHistorial,
+      queueEntryId,
+      clientId: entry.client_id ?? null,
+      barberId,
+      nombres: { cliente: entry.client_id ?? null, barbero: barberId },
+    })
   }
 
   revalidatePath('/barbero/fila')
@@ -2071,6 +2111,30 @@ export async function completeService(
     }
   }
 
+  // Historial (mig 243): sólo el cobro hecho desde el dashboard. Los del panel ya
+  // quedan en `visits` con su barbero; acá interesa quién cobró por otro. Desde
+  // la tablet esto no hace ninguna consulta (la pantalla de origen lo descarta).
+  const actorHistorial = await resolverActorHistorial(supabase, orgAccess, { soloDashboard: true })
+  if (actorHistorial) {
+    registrarEnHistorial({
+      orgId: orgAccess,
+      branchId: visit.branch_id,
+      accion: 'corte_cobrado',
+      actor: actorHistorial,
+      queueEntryId,
+      clientId: visit.client_id,
+      barberId: visit.barber_id,
+      detalle: {
+        monto: Math.max(0, amount - couponDiscountAmount),
+        metodo: paymentMethod,
+        propina: tipAmount > 0 ? tipAmount : 0,
+        metodoPropina: tipAmount > 0 ? tipPaymentMethod : null,
+        descuento: couponDiscountAmount > 0 ? couponDiscountAmount : 0,
+      },
+      nombres: { cliente: visit.client_id, barbero: visit.barber_id },
+    })
+  }
+
   revalidatePath('/barbero/fila')
   revalidatePath('/barbero/facturacion')
   revalidatePath('/barbero/rendimiento')
@@ -2117,9 +2181,10 @@ export async function cancelQueueEntry(
   const supabase = createAdminClient()
 
   // Obtener la entrada para validar la sucursal y decidir qué estados son cancelables.
+  // `status`, `barber_id` y `client_id` son para el historial (mig 243).
   const { data: entry } = await supabase
     .from('queue_entries')
-    .select('branch_id, is_break, break_request_id, appointment_id')
+    .select('branch_id, is_break, break_request_id, appointment_id, status, barber_id, client_id')
     .eq('id', queueEntryId)
     .maybeSingle()
 
@@ -2159,7 +2224,10 @@ export async function cancelQueueEntry(
   // dejaba NINGÚN rastro —ni cuándo, ni quién, ni por qué— y eso hizo que meses de
   // clientes que se anotaban y desaparecían fueran indistinguibles de clientes que se
   // iban solos. Cookie del panel o sesión del dashboard: ver `resolverActorStaffId`.
-  const actorStaffId = await resolverActorStaffId(supabase, orgAccess)
+  // El actor del historial (mig 243) sale de la pantalla que hizo la llamada; si no
+  // se pudo resolver, `cancelled_by` sigue saliendo del camino de siempre.
+  const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+  const actorStaffId = actorHistorial ? actorHistorial.staffId : await resolverActorStaffId(supabase, orgAccess)
 
   const { data: cancelledRows, error } = await supabase
     .from('queue_entries')
@@ -2217,6 +2285,29 @@ export async function cancelQueueEntry(
     revalidatePath('/dashboard/turnos/agenda')
   }
 
+  // Historial (mig 243): desde el dashboard y desde el panel (la X de «no se
+  // presentó» de la tablet también es sacar a alguien de la fila).
+  if (actorHistorial) {
+    const accion = entry.is_break
+      ? 'descanso_cancelado'
+      : entry.status === 'in_progress'
+        ? 'corte_cancelado'
+        : 'cliente_quitado'
+    registrarEnHistorial({
+      orgId: orgAccess,
+      branchId: entry.branch_id,
+      accion,
+      actor: actorHistorial,
+      queueEntryId,
+      clientId: entry.client_id ?? null,
+      barberId: entry.barber_id ?? null,
+      detalle: entry.is_break ? {} : { motivo: 'no_show' },
+      nombres: entry.is_break
+        ? { barbero: entry.barber_id ?? null }
+        : { cliente: entry.client_id ?? null, barbero: entry.barber_id ?? null },
+    })
+  }
+
   revalidatePath('/barbero/fila')
   revalidatePath('/dashboard/fila')
   return { success: true }
@@ -2264,7 +2355,7 @@ export async function cerrarSoloAsesoria(
 
   const { data: entry, error: errEntry } = await supabase
     .from('queue_entries')
-    .select('branch_id, barber_id, status, is_break, pidio_asesoria, appointment_id, cancel_reason')
+    .select('branch_id, barber_id, client_id, status, is_break, pidio_asesoria, appointment_id, cancel_reason')
     .eq('id', queueEntryId)
     .maybeSingle()
 
@@ -2353,6 +2444,24 @@ export async function cerrarSoloAsesoria(
     arrancarDescansoPendiente(supabase, (entry.barber_id as string | null) ?? null, entry.branch_id),
   ])
   if (aviso) console.warn('[cerrarSoloAsesoria] cierre con aviso', { queueEntryId, aviso })
+
+  // Historial (mig 243): un corte que se cierra sin cobro, desde donde sea.
+  const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+  if (actorHistorial) {
+    registrarEnHistorial({
+      orgId: orgAccess,
+      branchId: entry.branch_id,
+      accion: 'asesoria_cerrada',
+      actor: actorHistorial,
+      queueEntryId,
+      clientId: (entry.client_id as string | null) ?? null,
+      barberId: (entry.barber_id as string | null) ?? null,
+      nombres: {
+        cliente: (entry.client_id as string | null) ?? null,
+        barbero: (entry.barber_id as string | null) ?? null,
+      },
+    })
+  }
 
   revalidatePath('/barbero/fila')
   revalidatePath('/dashboard/fila')
@@ -2623,11 +2732,12 @@ export async function updateQueueOrder(
 
   const supabase = createAdminClient()
 
-  // Cargar branch_id de TODOS los IDs y validar que todos pertenecen a la misma org
+  // Cargar branch_id de TODOS los IDs y validar que todos pertenecen a la misma org.
+  // El resto de las columnas es el "antes" para el historial (mig 243).
   const allIds = updates.map(u => u.id)
   const { data: allEntries } = await supabase
     .from('queue_entries')
-    .select('id, branch_id')
+    .select('id, branch_id, barber_id, is_dynamic, priority_order, is_break, client_id, status')
     .in('id', allIds)
 
   if (!allEntries || allEntries.length !== allIds.length) {
@@ -2658,6 +2768,71 @@ export async function updateQueueOrder(
 
   if (error) {
     return { error: 'Error al actualizar el orden de la fila' }
+  }
+
+  // Historial (mig 243). El tablero manda en un mismo arrastre al ARRASTRADO (con
+  // `priority_order` + barbero/pool) y a sus vecinos (sólo `position`, o el
+  // vecino corrido 1 ms: `priority_order` sin barbero). Se anota:
+  //  - cada entrada que cambió de barbero o de pool → movido;
+  //  - el arrastrado que quedó en su misma fila → reordenado (adelante/atrás).
+  // Los corrimientos de `position` de los demás no son decisiones de nadie.
+  type MovimientoDeFila = {
+    antes: (typeof allEntries)[number]
+    u: (typeof updates)[number]
+    tipo: 'movido' | 'reordenado'
+    barberoAntes: string | null
+    barberoDespues: string | null
+  }
+  const movimientos = updates.flatMap((u): MovimientoDeFila[] => {
+    const antes = allEntries.find((e) => e.id === u.id)
+    if (!antes) return []
+    const barberoAntes = (antes.barber_id as string | null) ?? null
+    const poolAntes = antes.is_dynamic === true
+    const barberoDespues = u.barber_id !== undefined ? (u.barber_id ?? null) : barberoAntes
+    const poolDespues = u.is_dynamic !== undefined ? u.is_dynamic : poolAntes
+    const cambioDeFila = barberoDespues !== barberoAntes || poolDespues !== poolAntes
+    if (cambioDeFila) return [{ antes, u, tipo: 'movido', barberoAntes, barberoDespues }]
+    const esElArrastrado =
+      u.priority_order !== undefined && (u.barber_id !== undefined || u.is_dynamic !== undefined)
+    if (esElArrastrado && !antes.is_break && antes.priority_order && u.priority_order !== antes.priority_order) {
+      return [{ antes, u, tipo: 'reordenado', barberoAntes, barberoDespues }]
+    }
+    return []
+  })
+
+  if (movimientos.length > 0) {
+    const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+    if (actorHistorial) {
+      for (const m of movimientos) {
+        const clientId = (m.antes.client_id as string | null) ?? null
+        if (m.tipo === 'movido') {
+          registrarEnHistorial({
+            orgId: orgAccess,
+            branchId: m.antes.branch_id as string,
+            accion: m.antes.is_break ? 'descanso_movido' : 'cliente_movido',
+            actor: actorHistorial,
+            queueEntryId: m.antes.id as string,
+            clientId,
+            barberId: m.barberoDespues,
+            nombres: { cliente: clientId, de: m.barberoAntes, a: m.barberoDespues },
+          })
+        } else {
+          const antesMs = new Date(m.antes.priority_order as string).getTime()
+          const despuesMs = new Date(m.u.priority_order as string).getTime()
+          registrarEnHistorial({
+            orgId: orgAccess,
+            branchId: m.antes.branch_id as string,
+            accion: 'cliente_reordenado',
+            actor: actorHistorial,
+            queueEntryId: m.antes.id as string,
+            clientId,
+            barberId: m.barberoDespues,
+            detalle: { direccion: despuesMs < antesMs ? 'adelante' : 'atras' },
+            nombres: { cliente: clientId, barbero: m.barberoDespues },
+          })
+        }
+      }
+    }
   }
 
   // No revalidatePath: la UI ya se actualizó optimísticamente
@@ -2740,11 +2915,25 @@ export async function resumeActiveService(queueEntryId: string) {
 }
 
 export async function createBreakEntry(branchId: string, barberId: string, breakConfigName: string) {
+  if (!isValidUUID(branchId) || !isValidUUID(barberId)) return { error: 'Datos inválidos' }
   const supabase = createAdminClient()
 
   // Validar que la sucursal pertenece a la org activa
   const orgAccess = await validateBranchAccess(branchId)
   if (!orgAccess) return { error: await errorSinAccesoASucursal() }
+
+  // Y que el barbero sea de esta organización: el id llega del navegador.
+  const { data: barbero, error: errBarbero } = await supabase
+    .from('staff')
+    .select('id, full_name')
+    .eq('id', barberId)
+    .eq('organization_id', orgAccess)
+    .maybeSingle()
+  if (errBarbero) {
+    console.error('[createBreakEntry] leer el barbero:', errBarbero.message)
+    return { error: 'No pudimos asignar el descanso. Probá de nuevo.' }
+  }
+  if (!barbero) return { error: 'Barbero no encontrado' }
 
   const { data: position } = await supabase.rpc('next_queue_position', {
     p_branch_id: branchId,
@@ -2794,6 +2983,25 @@ export async function createBreakEntry(branchId: string, barberId: string, break
 
   if (error || !queueEntry) {
     return { error: 'Error al asignar descanso' }
+  }
+
+  // Historial (mig 243): quién le dio el descanso, cuál y si arrancó ya.
+  const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+  if (actorHistorial) {
+    registrarEnHistorial({
+      orgId: orgAccess,
+      branchId,
+      accion: 'descanso_asignado',
+      actor: actorHistorial,
+      queueEntryId: queueEntry.id,
+      barberId,
+      detalle: {
+        barbero: (barbero.full_name as string | null) ?? null,
+        descanso: breakConfigName || null,
+        minutos: configDescanso?.duration_minutes ?? null,
+        arranco: shouldStartImmediately,
+      },
+    })
   }
 
   revalidatePath('/dashboard/fila')

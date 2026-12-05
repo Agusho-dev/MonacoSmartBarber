@@ -18,12 +18,14 @@ import { getActiveTimezone } from '@/lib/i18n'
 import { FinanzasTabsClient } from './finanzas-tabs-client'
 import type { Metadata } from 'next'
 import type { StaffWithConfig } from '../sueldos/page'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Finanzas | BarberOS',
 }
 
 export default async function FinanzasPage() {
+  await exigirAccesoARuta('/dashboard/finanzas')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
   const branchIds = await getScopedBranchIds()

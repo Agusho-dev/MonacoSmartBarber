@@ -5,10 +5,12 @@ import { COLUMNAS_AI_CONFIG_MENSAJERIA } from '@/lib/ai-config-columnas'
 import { alcanceDeMensajeria, leerProgramados } from '@/lib/mensajeria/programados'
 import type { OrgAiConfig } from '@/lib/actions/ai-config'
 import { MensajeriaClient } from './mensajeria-client'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const dynamic = 'force-dynamic'
 
 export default async function MensajeriaPage() {
+  await exigirAccesoARuta('/dashboard/mensajeria')
   const supabase = createAdminClient()
 
   // La org de la sesión, las sucursales permitidas al usuario (filtran el

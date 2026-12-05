@@ -5,8 +5,10 @@ import { redirect } from 'next/navigation'
 import { fetchStats } from '@/lib/actions/stats'
 import { EstadisticasClient } from './estadisticas-client'
 import { getMonthBoundsStr, getLocalDayBounds } from '@/lib/time-utils'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export default async function EstadisticasPage() {
+  await exigirAccesoARuta('/dashboard/estadisticas')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

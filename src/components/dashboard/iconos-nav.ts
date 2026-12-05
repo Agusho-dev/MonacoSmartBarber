@@ -11,6 +11,7 @@ import {
   FileCheck2,
   Gift,
   Handshake,
+  History,
   IdCard,
   ListOrdered,
   MessageSquare,
@@ -23,6 +24,7 @@ import {
   Sparkles,
   Store,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import type { ClaveIcono } from '@/lib/navegacion/grupos'
@@ -48,4 +50,6 @@ export const ICONOS_NAV: Readonly<Record<ClaveIcono, LucideIcon>> = {
   FileCheck2,
   Building2,
   Sparkles,
+  History,
+  Wallet,
 }

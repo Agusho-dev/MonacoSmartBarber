@@ -3,8 +3,10 @@ import { listOrgBenefits, getOrgBenefitsStats } from '@/lib/actions/agreements'
 import { listOrgPartners } from '@/lib/actions/partners'
 import { redirect } from 'next/navigation'
 import { ConveniosClient } from '@/components/dashboard/agreements/convenios-client'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export default async function ConveniosPage() {
+  await exigirAccesoARuta('/dashboard/convenios')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

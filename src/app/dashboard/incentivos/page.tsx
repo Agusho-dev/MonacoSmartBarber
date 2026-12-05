@@ -4,12 +4,14 @@ import { getScopedBranchIds } from '@/lib/actions/branch-access'
 import { redirect } from 'next/navigation'
 import { IncentivosClient } from './incentivos-client'
 import type { Metadata } from 'next'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Incentivos | BarberOS',
 }
 
 export default async function IncentivosPage() {
+  await exigirAccesoARuta('/dashboard/incentivos')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
   const branchIds = await getScopedBranchIds()

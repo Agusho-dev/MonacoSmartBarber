@@ -10,8 +10,10 @@ import { CheckinPinCard } from '@/components/dashboard/checkin-pin-card'
 import { MenorEsperaCard } from '@/components/dashboard/menor-espera-card'
 import { AsesoriaCard } from '@/components/dashboard/asesoria-card'
 import { JuegoCard } from '@/components/dashboard/juego-card'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export default async function ConfiguracionPage() {
+  await exigirAccesoARuta('/dashboard/configuracion')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

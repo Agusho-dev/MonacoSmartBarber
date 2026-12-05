@@ -10,6 +10,7 @@ import type { DisciplinaDelMes } from '@/lib/actions/disciplinary'
 import { EquipoClient } from './equipo-client'
 import type { Metadata } from 'next'
 import type { Role } from '@/lib/types/database'
+import { accesoDelUsuario, exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 // Todas las columnas de staff MENOS `pin`. Esta página lee staff con la sesión
 // del usuario (`authenticated`), y desde la mig 224b ese rol ya no tiene permiso
@@ -23,9 +24,23 @@ export const metadata: Metadata = {
 }
 
 export default async function EquipoPage() {
+    await exigirAccesoARuta('/dashboard/equipo')
     const orgId = await getCurrentOrgId()
     if (!orgId) redirect('/login')
     const branchIds = await getScopedBranchIds()
+
+    // Cada dato se pide sólo si la persona puede ver alguna pestaña que lo use.
+    // Antes viajaba todo a cualquiera que abriera Equipo: un encargado que sólo
+    // ve Descansos recibía en la página 3 meses de cobros con comisiones, los
+    // sueldos y la disciplina de todo el equipo, aunque no se dibujaran.
+    const { permisos } = await accesoDelUsuario()
+    const ve = (...claves: string[]) => claves.some((k) => permisos[k] === true)
+    const veEquipo = ve('staff.view')
+    const veDescansos = ve('breaks.view')
+    const veIncentivos = ve('incentives.view')
+    const veDisciplina = ve('discipline.view')
+    const veRoles = ve('roles.manage')
+    const vacio = <T,>() => Promise.resolve({ data: [] as T[], error: null })
 
     const supabase = await createClient()
 
@@ -92,46 +107,50 @@ export default async function EquipoPage() {
         { data: salaryConfigs },
         { data: calendarBarbers },
     ] = await Promise.all([
-        branchIds.length > 0
+        branchIds.length > 0 && (veEquipo || veIncentivos || veDisciplina)
             ? supabase.from('staff').select(`${COLUMNAS_STAFF}, branch:branches(*)`).eq('organization_id', orgId).in('branch_id', branchIds).is('deleted_at', null).order('full_name')
             : Promise.resolve({ data: [] }),
         branchIds.length > 0
             ? supabase.from('branches').select('*').eq('organization_id', orgId).in('id', branchIds).eq('is_active', true).order('name')
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veEquipo
             ? supabase.from('visits').select('barber_id, amount').in('branch_id', branchIds).gte('completed_at', todayStart).lte('completed_at', todayEnd)
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veDescansos
             ? supabase.from('break_configs').select('*').in('branch_id', branchIds).order('name')
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veIncentivos
             ? supabase.from('incentive_rules').select('*').in('branch_id', branchIds).order('name')
             : Promise.resolve({ data: [] }),
-        supabase
-            .from('incentive_achievements')
-            .select('*, rule:incentive_rules(name)')
-            .eq('period_label', defaultPeriod),
-        branchIds.length > 0
+        veIncentivos
+            ? supabase
+                .from('incentive_achievements')
+                .select('*, rule:incentive_rules(name)')
+                .eq('period_label', defaultPeriod)
+            : vacio(),
+        branchIds.length > 0 && veDisciplina
             ? supabase.from('disciplinary_rules').select('*').in('branch_id', branchIds).order('event_type').order('occurrence_number')
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && (veDisciplina || veEquipo)
             ? supabase.from('disciplinary_events').select(SELECT_EVENTO_DISCIPLINA).in('branch_id', branchIds).gte('event_date', fromDate).order('event_date', { ascending: false })
             : Promise.resolve({ data: [], error: null }),
-        supabase
-            .from('roles')
-            .select('*, role_branch_scope(branch_id)')
-            .eq('organization_id', orgId)
-            .order('name'),
-        branchIds.length > 0
+        veEquipo || veRoles
+            ? supabase
+                .from('roles')
+                .select('*, role_branch_scope(branch_id)')
+                .eq('organization_id', orgId)
+                .order('name')
+            : vacio(),
+        branchIds.length > 0 && veDescansos
             ? supabase.from('break_requests').select('*, staff:staff_id(id, full_name), break_config:break_config_id(name, duration_minutes)').in('branch_id', branchIds).in('status', ['pending', 'approved']).order('requested_at', { ascending: true })
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veDisciplina
             ? supabase.from('queue_entries').select('id, barber_id, branch_id, started_at, break_request_id, break_duration_minutes, barber:staff(id, full_name, branch_id), break_request:break_requests(id, branch_id, break_config:break_configs(name, duration_minutes))').in('branch_id', branchIds).eq('is_break', true).eq('status', 'in_progress')
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && (veDisciplina || veEquipo)
             ? supabase.from('break_requests').select('*, staff:staff_id(id, full_name, branch_id), break_config:break_config_id(name, duration_minutes)').in('branch_id', branchIds).eq('status', 'completed').gt('overtime_seconds', 0).gte('actual_completed_at', thirtyDaysAgoStr).order('actual_completed_at', { ascending: false })
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veEquipo
             ? fetchAll((from, to) =>
                 createAdminClient()
                     .from('visits')
@@ -143,7 +162,7 @@ export default async function EquipoPage() {
                     .range(from, to)
             )
             : Promise.resolve([]),
-        branchIds.length > 0
+        branchIds.length > 0 && veDisciplina
             ? fetchAll<DisciplinaDelMes['attendanceLogs'][number]>(
                 (from, to) =>
                     supabase
@@ -157,10 +176,10 @@ export default async function EquipoPage() {
                 { contexto: 'disciplina: fichadas del mes' },
             )
             : Promise.resolve([]),
-        branchIds.length > 0
+        branchIds.length > 0 && veEquipo
             ? supabase.from('salary_configs').select('*, staff!inner(organization_id, branch_id)').eq('staff.organization_id', orgId).in('staff.branch_id', branchIds)
             : Promise.resolve({ data: [] }),
-        branchIds.length > 0
+        branchIds.length > 0 && veEquipo
             ? supabase
                 .from('staff')
                 .select('id, full_name, branch_id, staff_schedules(*), staff_schedule_exceptions(*)')
@@ -171,24 +190,6 @@ export default async function EquipoPage() {
                 .order('full_name')
             : Promise.resolve({ data: [] }),
     ])
-
-    // Get user permissions
-    let roleData = null
-    if (currentStaff?.role_id) {
-        const { data: role } = await supabase
-            .from('roles')
-            .select('permissions')
-            .eq('id', currentStaff.role_id)
-            .single()
-        roleData = role
-    }
-
-    const { getEffectivePermissions } = await import('@/lib/permissions')
-    const isOwnerOrAdmin = ['owner', 'admin'].includes(currentStaff?.role || '')
-    const userPermissions = getEffectivePermissions(
-        roleData?.permissions as Record<string, boolean> | undefined,
-        isOwnerOrAdmin
-    )
 
     // Obtener nombre de la organización activa (para PDFs de boletín)
     const { data: orgRow } = await createAdminClient()
@@ -220,7 +221,8 @@ export default async function EquipoPage() {
             fromDate={fromDate}
             roles={(roles as Role[]) ?? []}
             isOwner={isOwner}
-            permissions={userPermissions}
+            // El mismo acceso con el que se filtraron los datos de arriba.
+            permissions={permisos}
             serviceHistory={serviceHistory}
             salaryConfigs={salaryConfigs ?? []}
             calendarBarbers={calendarBarbers ?? []}

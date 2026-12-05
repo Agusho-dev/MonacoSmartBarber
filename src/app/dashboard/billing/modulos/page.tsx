@@ -5,10 +5,12 @@ import { getCurrentOrgId } from '@/lib/actions/org'
 import { getEntitlements } from '@/lib/actions/entitlements'
 import { Badge } from '@/components/ui/badge'
 import { ModulesGrid } from './modules-grid'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ModulesPage() {
+  await exigirAccesoARuta('/dashboard/billing')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

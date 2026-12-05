@@ -93,7 +93,7 @@ import { NextClientAlert } from './next-client-alert'
 import { FichaAsesoriaHoja, type ModoFicha } from './ficha-asesoria/ficha-asesoria-hoja'
 import { useFichasDeLaFila } from '@/hooks/use-ficha-asesoria'
 import { mostrarAvisosAsesoria } from './asesoria-aviso'
-import { playAsesoriaChime, playBeep, primeAudioContext, vibrate } from '@/lib/barber-feedback'
+import { iniciarAlarmaFuerte, playAsesoriaChime, playBeep, primeAudioContext, vibrate } from '@/lib/barber-feedback'
 import {
   Dialog,
   DialogContent,
@@ -347,7 +347,6 @@ export function QueuePanel({
   const [showWaitWarning, setShowWaitWarning] = useState(false)
   const [warningStarting, setWarningStarting] = useState(false)
   const audioContextRef = useRef<AudioContext | null>(null)
-  const beepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const prevBreakRequestCountRef = useRef<number>(0)
 
   const supabase = useMemo(() => createClient(), [])
@@ -1098,58 +1097,20 @@ export function QueuePanel({
     }
   }, [now, idleSince, nextClientAlertMinutes, showWaitWarning])
 
-  // Play beep sound when warning is active
+  // Alarma del cartel «Tu cliente te está esperando»: fuerte y sin pausa mientras
+  // el cartel esté a la vista (pedido del dueño, 5/dic/2026). Se apaga sola
+  // cuando el cartel se va: Atender, otro barbero lo tomó, se fue a descanso.
+  // Atada a lo que se ve (`!fichaAbierta`, igual que el cartel): nunca suena una
+  // alarma sin su cartel. Ver `iniciarAlarmaFuerte` en barber-feedback.ts.
+  const alarmaClienteEsperando = showWaitWarning && !fichaAbierta
   useEffect(() => {
-    if (!showWaitWarning) {
-      // Stop beep
-      if (beepIntervalRef.current) {
-        clearInterval(beepIntervalRef.current)
-        beepIntervalRef.current = null
-      }
-      return
-    }
-
-    const playBeep = () => {
-      try {
-        if (!audioContextRef.current) {
-          audioContextRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
-        }
-        const ctx = audioContextRef.current
-        if (ctx.state === 'suspended') ctx.resume()
-
-        const oscillator = ctx.createOscillator()
-        const gainNode = ctx.createGain()
-        oscillator.connect(gainNode)
-        gainNode.connect(ctx.destination)
-
-        oscillator.frequency.value = 880
-        oscillator.type = 'sine'
-        gainNode.gain.setValueAtTime(0.15, ctx.currentTime)
-        gainNode.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4)
-
-        oscillator.start(ctx.currentTime)
-        oscillator.stop(ctx.currentTime + 0.4)
-      } catch {
-        // Audio not available
-      }
-    }
-
-    // Play immediately + every 3 seconds
-    playBeep()
-    beepIntervalRef.current = setInterval(playBeep, 3000)
-
-    return () => {
-      if (beepIntervalRef.current) {
-        clearInterval(beepIntervalRef.current)
-        beepIntervalRef.current = null
-      }
-    }
-  }, [showWaitWarning])
+    if (!alarmaClienteEsperando) return
+    return iniciarAlarmaFuerte()
+  }, [alarmaClienteEsperando])
 
   // Cleanup audio context on unmount
   useEffect(() => {
     return () => {
-      if (beepIntervalRef.current) clearInterval(beepIntervalRef.current)
       if (audioContextRef.current) {
         audioContextRef.current.close().catch(() => {})
       }

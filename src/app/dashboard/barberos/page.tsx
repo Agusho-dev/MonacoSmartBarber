@@ -5,12 +5,14 @@ import { getActiveTimezone } from '@/lib/i18n'
 import { getLocalDayBounds } from '@/lib/time-utils'
 import { redirect } from 'next/navigation'
 import { BarberosClient } from './barberos-client'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export default async function BarberosPage({
   searchParams,
 }: {
   searchParams: Promise<{ alta?: string; nombre?: string; telefono?: string; candidato?: string }>
 }) {
+  await exigirAccesoARuta('/dashboard/barberos')
   // Alta que llega de Recursos humanos → "Contratar". Se lee en el servidor y
   // baja como prop: `useSearchParams` en el cliente obligaría a un Suspense.
   const sp = await searchParams

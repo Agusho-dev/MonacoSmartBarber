@@ -4,6 +4,7 @@ import { ArrowLeft, Receipt, ExternalLink } from 'lucide-react'
 import { getCurrentOrgId } from '@/lib/actions/org'
 import { listManualPaymentsForOrg } from '@/lib/actions/platform-billing'
 import { MANUAL_PAYMENT_METHODS } from '@/lib/billing/config'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,7 @@ function formatDate(iso: string) {
 }
 
 export default async function HistorialPagosPage() {
+  await exigirAccesoARuta('/dashboard/billing')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

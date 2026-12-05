@@ -8,12 +8,14 @@ import { getActiveTimezone } from '@/lib/i18n'
 import { limitesDelMes, mesDeHoy, SELECT_EVENTO_DISCIPLINA } from '@/lib/disciplina-mes'
 import { DisciplinaClient } from './disciplina-client'
 import type { Metadata } from 'next'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Disciplina | BarberOS',
 }
 
 export default async function DisciplinaPage() {
+  await exigirAccesoARuta('/dashboard/disciplina')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
   const branchIds = await getScopedBranchIds()

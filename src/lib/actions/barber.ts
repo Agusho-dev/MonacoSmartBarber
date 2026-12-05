@@ -3,6 +3,105 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getCurrentOrgId } from './org'
+import { getCurrentUserAccess, type AccesoDelUsuario } from './permissions-gate'
+import { getAllowedBranchIds } from './branch-access'
+import { registrarEnHistorial, resolverActorHistorial } from '@/lib/historial/registrar'
+import type { DetalleHistorial } from '@/lib/historial/acciones'
+
+// ── Quién puede tocar el equipo (5/dic/2026) ────────────────────────────────
+// Hasta acá estas acciones validaban sólo la org: cualquiera con usuario del
+// dashboard (un encargado de la fila, por ejemplo) podía abrir Barberos por la
+// dirección y ponerse `role = 'admin'`, darse un rol con todos los permisos o
+// cambiarle la contraseña al dueño. Reglas:
+//  1. el permiso de la acción (staff.create / staff.edit / staff.deactivate);
+//  2. sólo dueños y admins dan el rol owner/admin, o tocan a un dueño/admin;
+//  3. nadie se cambia su propio rol (salvo dueños y admins);
+//  4. un rol de acceso se asigna sólo si no da MÁS permisos ni más sucursales
+//     que los de quien lo asigna;
+//  5. fuera de dueños y admins, sólo se toca al equipo de las propias sucursales.
+// `deactivateBarber` y `toggleBarberVisibility` quedan como estaban: las usa
+// también el panel del barbero (cookie del PIN), que no tiene permisos de rol.
+
+const ROLES_DE_DUENO = new Set(['owner', 'admin'])
+
+const NOMBRE_DEL_ROL: Record<string, string> = {
+  owner: 'dueño',
+  admin: 'administrador',
+  receptionist: 'recepcionista',
+  barber: 'barbero',
+}
+
+async function nombreDelRolDeAcceso(
+  supabase: ReturnType<typeof createAdminClient>,
+  roleId: string | null | undefined,
+): Promise<string | null> {
+  if (!roleId) return null
+  const { data } = await supabase.from('roles').select('name').eq('id', roleId).maybeSingle()
+  return (data?.name as string | undefined) ?? null
+}
+
+/** Altas, cambios de rol, accesos y bajas del equipo van al historial (mig 243). */
+async function anotarCambioDelEquipo(
+  supabase: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  accion: 'equipo_alta' | 'equipo_editado' | 'equipo_acceso' | 'equipo_baja',
+  staffId: string,
+  branchId: string | null,
+  detalle: DetalleHistorial,
+): Promise<void> {
+  const actor = await resolverActorHistorial(supabase, orgId, { soloDashboard: true })
+  if (!actor) return
+  registrarEnHistorial({ orgId, branchId, accion, actor, barberId: staffId, detalle })
+}
+
+type PuertaEquipo =
+  | { ok: true; acceso: AccesoDelUsuario; sucursales: string[] | null }
+  | { ok: false; error: string }
+
+async function puertaDelEquipo(permiso: 'staff.create' | 'staff.edit' | 'staff.deactivate'): Promise<PuertaEquipo> {
+  const acceso = await getCurrentUserAccess()
+  if (acceso.permisos[permiso] !== true) {
+    return { ok: false, error: 'No tenés permiso para hacer esto.' }
+  }
+  const sucursales = acceso.esDuenoOAdmin ? null : await getAllowedBranchIds()
+  return { ok: true, acceso, sucursales }
+}
+
+function sucursalPermitida(sucursales: string[] | null, branchId: string | null | undefined): boolean {
+  if (sucursales === null) return true
+  return Boolean(branchId) && sucursales.includes(branchId as string)
+}
+
+/** null = se puede asignar; si no, el motivo para la pantalla. */
+async function motivoParaNoAsignarRol(
+  supabase: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  roleId: string,
+  puerta: { acceso: AccesoDelUsuario; sucursales: string[] | null },
+): Promise<string | null> {
+  const { data: rol, error } = await supabase
+    .from('roles')
+    .select('permissions, role_branch_scope(branch_id)')
+    .eq('id', roleId)
+    .eq('organization_id', orgId)
+    .maybeSingle()
+  if (error) return 'No pudimos leer el rol. Probá de nuevo.'
+  if (!rol) return 'Ese rol no existe en tu organización.'
+  if (puerta.acceso.esDuenoOAdmin) return null
+
+  const permisosDelRol = (rol.permissions ?? {}) as Record<string, boolean>
+  const daDeMas = Object.entries(permisosDelRol).some(([k, v]) => v === true && puerta.acceso.permisos[k] !== true)
+  if (daDeMas) return 'Ese rol da permisos que vos no tenés: lo tiene que asignar un dueño o administrador.'
+
+  if (puerta.sucursales !== null) {
+    const alcance = ((rol.role_branch_scope ?? []) as { branch_id: string }[]).map((r) => r.branch_id)
+    // Un rol sin alcance cargado ve TODAS las sucursales.
+    if (alcance.length === 0 || alcance.some((b) => !puerta.sucursales!.includes(b))) {
+      return 'Ese rol llega a sucursales que vos no manejás: lo tiene que asignar un dueño o administrador.'
+    }
+  }
+  return null
+}
 
 export async function toggleBarberStatus(_staffId: string) {
   return { error: 'El estado de los barberos ahora se gestiona mediante el sistema de descansos.' }
@@ -208,6 +307,19 @@ export async function createStaffMember(data: {
   const orgId = await getCurrentOrgId()
   if (!orgId) return { error: 'Organización no encontrada' }
 
+  const puerta = await puertaDelEquipo('staff.create')
+  if (!puerta.ok) return { error: puerta.error }
+  if (!puerta.acceso.esDuenoOAdmin) {
+    if (ROLES_DE_DUENO.has(data.role)) return { error: 'Sólo un dueño o administrador puede dar ese rol.' }
+    if (!sucursalPermitida(puerta.sucursales, data.branch_id)) {
+      return { error: 'Sólo podés sumar gente a tus sucursales.' }
+    }
+  }
+  if (data.role_id) {
+    const motivo = await motivoParaNoAsignarRol(supabase, orgId, data.role_id, puerta)
+    if (motivo) return { error: motivo }
+  }
+
   const { data: inserted, error } = await supabase
     .from('staff')
     .insert({ ...data, organization_id: orgId })
@@ -216,6 +328,14 @@ export async function createStaffMember(data: {
 
   if (error) {
     return { error: 'Error al crear staff: ' + error.message }
+  }
+
+  if (inserted?.id) {
+    const rolDeAcceso = await nombreDelRolDeAcceso(supabase, data.role_id)
+    await anotarCambioDelEquipo(supabase, orgId, 'equipo_alta', inserted.id, data.branch_id, {
+      persona: data.full_name,
+      rol: rolDeAcceso ?? NOMBRE_DEL_ROL[data.role] ?? data.role,
+    })
   }
 
   // Espejar en clients + etiquetar "Staff" (best-effort, no bloquea la creacion)
@@ -247,6 +367,38 @@ export async function updateStaffMember(staffId: string, data: {
   const orgId = await getCurrentOrgId()
   if (!orgId) return { error: 'Organización no encontrada' }
 
+  const puerta = await puertaDelEquipo('staff.edit')
+  if (!puerta.ok) return { error: puerta.error }
+
+  const { data: actual, error: errActual } = await supabase
+    .from('staff')
+    .select('id, role, role_id, branch_id, full_name, pin, phone, email, is_also_barber')
+    .eq('id', staffId)
+    .eq('organization_id', orgId)
+    .maybeSingle()
+  if (errActual) return { error: 'No pudimos leer el miembro del equipo. Probá de nuevo.' }
+  if (!actual) return { error: 'No se encontró el miembro del equipo.' }
+
+  const cambiaRol = data.role !== actual.role
+  const cambiaRolDeAcceso = (data.role_id ?? null) !== ((actual.role_id as string | null) ?? null)
+  if (!puerta.acceso.esDuenoOAdmin) {
+    if (ROLES_DE_DUENO.has(actual.role as string)) {
+      return { error: 'Sólo un dueño o administrador puede editar a otro dueño o administrador.' }
+    }
+    if (ROLES_DE_DUENO.has(data.role)) return { error: 'Sólo un dueño o administrador puede dar ese rol.' }
+    if ((cambiaRol || cambiaRolDeAcceso) && puerta.acceso.staffId === staffId) {
+      return { error: 'No podés cambiarte tu propio rol.' }
+    }
+    if (!sucursalPermitida(puerta.sucursales, actual.branch_id as string | null)
+      || !sucursalPermitida(puerta.sucursales, data.branch_id)) {
+      return { error: 'Sólo podés editar al equipo de tus sucursales.' }
+    }
+  }
+  if (cambiaRolDeAcceso && data.role_id) {
+    const motivo = await motivoParaNoAsignarRol(supabase, orgId, data.role_id, puerta)
+    if (motivo) return { error: motivo }
+  }
+
   const { error } = await supabase
     .from('staff')
     .update(data)
@@ -255,6 +407,35 @@ export async function updateStaffMember(staffId: string, data: {
 
   if (error) {
     return { error: 'Error al actualizar staff: ' + error.message }
+  }
+
+  // Qué cambió (sin valores sensibles: del PIN sólo que cambió).
+  const cambios: string[] = []
+  if ((data.full_name ?? '') !== ((actual.full_name as string | null) ?? '')) cambios.push('nombre')
+  if ((data.branch_id ?? null) !== ((actual.branch_id as string | null) ?? null)) cambios.push('sucursal')
+  if (cambiaRol) {
+    const de = NOMBRE_DEL_ROL[actual.role as string] ?? String(actual.role)
+    const a = NOMBRE_DEL_ROL[data.role] ?? data.role
+    cambios.push(`rol: ${de} → ${a}`)
+  }
+  if (cambiaRolDeAcceso) {
+    const [de, a] = await Promise.all([
+      nombreDelRolDeAcceso(supabase, actual.role_id as string | null),
+      nombreDelRolDeAcceso(supabase, data.role_id),
+    ])
+    cambios.push(`rol de acceso: ${de ?? 'ninguno'} → ${a ?? 'ninguno'}`)
+  }
+  if (data.pin && data.pin !== ((actual.pin as string | null) ?? null)) cambios.push('PIN')
+  if ((data.phone ?? null) !== ((actual.phone as string | null) ?? null)) cambios.push('teléfono')
+  if ((data.email ?? null) !== ((actual.email as string | null) ?? null)) cambios.push('email')
+  if (Boolean(data.is_also_barber) !== Boolean(actual.is_also_barber)) {
+    cambios.push(`también atiende: ${data.is_also_barber ? 'sí' : 'no'}`)
+  }
+  if (cambios.length > 0) {
+    await anotarCambioDelEquipo(supabase, orgId, 'equipo_editado', staffId, data.branch_id ?? (actual.branch_id as string | null), {
+      persona: data.full_name,
+      cambios,
+    })
   }
 
   // Resincronizar mirror client + etiqueta "Staff" si hay telefono (idempotente).
@@ -422,16 +603,34 @@ export async function manageStaffAccess(
   const orgId = await getCurrentOrgId()
   if (!orgId) return { error: 'Organización no encontrada' }
 
+  const puerta = await puertaDelEquipo('staff.edit')
+  if (!puerta.ok) return { error: puerta.error }
+
   // 1. Get the current staff to check if they already have an auth_user_id
   const { data: staff, error: fetchError } = await supabase
     .from('staff')
-    .select('auth_user_id')
+    .select('auth_user_id, role, role_id, branch_id, full_name, email')
     .eq('id', staffId)
     .eq('organization_id', orgId)
     .single()
 
   if (fetchError || !staff) {
     return { error: 'Error al buscar el barbero/staff' }
+  }
+
+  // El usuario y la contraseña SON el acceso: cambiárselos a alguien es poder
+  // entrar con su rol. Mismas reglas que para asignarle ese rol.
+  if (!puerta.acceso.esDuenoOAdmin) {
+    if (ROLES_DE_DUENO.has(staff.role as string)) {
+      return { error: 'Sólo un dueño o administrador puede cambiar el acceso de un dueño o administrador.' }
+    }
+    if (!sucursalPermitida(puerta.sucursales, staff.branch_id as string | null)) {
+      return { error: 'Sólo podés dar acceso al equipo de tus sucursales.' }
+    }
+    if (staff.role_id) {
+      const motivo = await motivoParaNoAsignarRol(supabase, orgId, staff.role_id as string, puerta)
+      if (motivo) return { error: motivo }
+    }
   }
 
   // 2. We need to check if we are creating a new user or updating an existing one
@@ -499,6 +698,16 @@ export async function manageStaffAccess(
     }
   }
 
+  const acceso = !staff.auth_user_id
+    ? 'creado'
+    : email !== ((staff.email as string | null) ?? '')
+      ? password ? 'email_y_contrasena' : 'email'
+      : 'contrasena'
+  await anotarCambioDelEquipo(supabase, orgId, 'equipo_acceso', staffId, (staff.branch_id as string | null) ?? null, {
+    persona: (staff.full_name as string | null) ?? null,
+    acceso,
+  })
+
   revalidatePath('/dashboard/equipo')
 
   return { success: true }
@@ -510,10 +719,13 @@ export async function softDeleteStaff(staffId: string) {
   const orgId = await getCurrentOrgId()
   if (!orgId) return { error: 'Organización no encontrada' }
 
+  const puerta = await puertaDelEquipo('staff.deactivate')
+  if (!puerta.ok) return { error: puerta.error }
+
   // Verificar que el staff pertenece a la org
   const { data: staff, error: fetchError } = await supabase
     .from('staff')
-    .select('id, is_active')
+    .select('id, is_active, role, branch_id, full_name')
     .eq('id', staffId)
     .eq('organization_id', orgId)
     .is('deleted_at', null)
@@ -521,6 +733,15 @@ export async function softDeleteStaff(staffId: string) {
 
   if (fetchError || !staff) {
     return { error: 'No se encontró el miembro del equipo.' }
+  }
+  if (puerta.acceso.staffId === staffId) return { error: 'No podés darte de baja a vos mismo.' }
+  if (!puerta.acceso.esDuenoOAdmin) {
+    if (ROLES_DE_DUENO.has(staff.role as string)) {
+      return { error: 'Sólo un dueño o administrador puede dar de baja a otro dueño o administrador.' }
+    }
+    if (!sucursalPermitida(puerta.sucursales, staff.branch_id as string | null)) {
+      return { error: 'Sólo podés dar de baja al equipo de tus sucursales.' }
+    }
   }
 
   // Reasignar clientes en cola si estaba activo
@@ -551,6 +772,10 @@ export async function softDeleteStaff(staffId: string) {
   if (error) {
     return { error: 'Error al eliminar: ' + error.message }
   }
+
+  await anotarCambioDelEquipo(supabase, orgId, 'equipo_baja', staffId, (staff.branch_id as string | null) ?? null, {
+    persona: (staff.full_name as string | null) ?? null,
+  })
 
   revalidatePath('/barbero/fila')
   revalidatePath('/dashboard/fila')

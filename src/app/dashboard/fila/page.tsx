@@ -8,6 +8,7 @@ import { getLocalDateStr } from '@/lib/time-utils'
 import { redirect } from 'next/navigation'
 import { FilaClient } from './fila-client'
 import { FilaTabsWrapper } from './fila-tabs-wrapper'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
 }
 
 export default async function FilaAdminPage() {
+  await exigirAccesoARuta('/dashboard/fila')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
   const branchIds = await getScopedBranchIds()

@@ -5,12 +5,14 @@ import { getPaymentAccountsMonthIncome } from '@/lib/actions/paymentAccounts'
 import { redirect } from 'next/navigation'
 import { CuentasClient } from './cuentas-client'
 import type { Metadata } from 'next'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Cuentas de cobro | BarberOS',
 }
 
 export default async function CuentasPage() {
+  await exigirAccesoARuta('/dashboard/cuentas')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
   const branchIds = await getScopedBranchIds()

@@ -4,12 +4,14 @@ import { getScopedBranchIds } from '@/lib/actions/branch-access'
 import { redirect } from 'next/navigation'
 import { CalendarioClient } from './calendario-client'
 import type { Metadata } from 'next'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Calendario laboral | BarberOS',
 }
 
 export default async function CalendarioPage() {
+  await exigirAccesoARuta('/dashboard/calendario')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

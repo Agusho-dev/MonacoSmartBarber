@@ -6,6 +6,7 @@ import { cookies } from 'next/headers'
 import { leerBarberSession } from '@/lib/barber-cookie'
 import { getCurrentOrgId, validateBranchAccess } from './org'
 import { errorSinAccesoASucursal } from '@/lib/sesion-vencida'
+import { registrarEnHistorial, resolverActorHistorial } from '@/lib/historial/registrar'
 
 // ─── Configuración de descansos (CRUD) ──────────────────────────────────────
 
@@ -279,6 +280,30 @@ export async function approveBreak(requestId: string, cutsBeforeBreak: number) {
 
     if (insertErr) return { error: insertErr.message }
 
+    // Historial (mig 243): quién aprobó el descanso y después de cuántos cortes.
+    const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+    if (actorHistorial) {
+        const { data: tipo } = await supabase
+            .from('break_configs')
+            .select('name')
+            .eq('id', req.break_config_id)
+            .maybeSingle()
+        registrarEnHistorial({
+            orgId: orgAccess,
+            branchId: req.branch_id,
+            accion: 'descanso_aprobado',
+            actor: actorHistorial,
+            barberId: req.staff_id,
+            detalle: {
+                descanso: (tipo?.name as string | undefined) ?? null,
+                minutos: configDescanso?.duration_minutes ?? null,
+                vueltas: cutsBeforeBreak,
+                arranco: shouldStartImmediately,
+            },
+            nombres: { barbero: req.staff_id },
+        })
+    }
+
     revalidatePath('/dashboard/descansos')
     revalidatePath('/dashboard/equipo')
     revalidatePath('/barbero/fila')
@@ -293,7 +318,7 @@ export async function rejectBreak(requestId: string, notes?: string) {
     // Validar que la solicitud pertenece a la org del usuario
     const { data: req } = await supabase
         .from('break_requests')
-        .select('branch_id')
+        .select('branch_id, staff_id')
         .eq('id', requestId)
         .eq('status', 'pending')
         .single()
@@ -315,6 +340,20 @@ export async function rejectBreak(requestId: string, notes?: string) {
         .eq('status', 'pending')
 
     if (error) return { error: error.message }
+
+    // Historial (mig 243).
+    const actorHistorial = await resolverActorHistorial(supabase, orgAccess)
+    if (actorHistorial) {
+        registrarEnHistorial({
+            orgId: orgAccess,
+            branchId: req.branch_id,
+            accion: 'descanso_rechazado',
+            actor: actorHistorial,
+            barberId: (req.staff_id as string | null) ?? null,
+            nombres: { barbero: (req.staff_id as string | null) ?? null },
+        })
+    }
+
     revalidatePath('/dashboard/descansos')
     revalidatePath('/dashboard/equipo')
     revalidatePath('/barbero/fila')

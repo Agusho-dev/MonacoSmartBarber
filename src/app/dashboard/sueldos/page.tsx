@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { SueldosClient } from './sueldos-client'
 import type { Metadata } from 'next'
 import type { SalaryConfig } from '@/lib/types/database'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Sueldos | BarberOS',
@@ -19,6 +20,7 @@ export interface StaffWithConfig {
 }
 
 export default async function SueldosPage() {
+  await exigirAccesoARuta('/dashboard/sueldos')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 

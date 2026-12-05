@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button'
 import { BellRing, MessageCircleQuestionMark, Scissors } from 'lucide-react'
+import { primeAudioContext } from '@/lib/barber-feedback'
 
 interface NextClientAlertProps {
   /** Nombre del próximo cliente en espera. */
@@ -36,6 +37,9 @@ export function NextClientAlert({ clientName, pidioAsesoria = false, onStart, st
       // de un barbero libre con clientes esperando no se recargaba sola mientras
       // estaba el aviso.
       data-recarga-permitida
+      // La alarma usa el audio compartido del panel: sin un toque desde la última
+      // recarga, Chrome no la deja sonar. Cualquier toque sobre el cartel la despierta.
+      onPointerDown={primeAudioContext}
       aria-labelledby="next-client-alert-title"
       aria-describedby="next-client-alert-desc"
     >

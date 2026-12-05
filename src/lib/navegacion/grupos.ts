@@ -34,6 +34,8 @@ export type ClaveIcono =
   | 'FileCheck2'
   | 'Building2'
   | 'Sparkles'
+  | 'History'
+  | 'Wallet'
 
 export type GrupoId = 'operacion' | 'clientes' | 'equipo' | 'finanzas' | 'configuracion'
 
@@ -69,6 +71,8 @@ export const GRUPOS_NAV: readonly GrupoNav[] = [
       { href: '/dashboard/turnos', etiqueta: 'Turnos', icono: 'CalendarClock', permisos: ['appointments.view'] },
       { href: '/dashboard/monitoreo', etiqueta: 'Monitoreo', icono: 'Cctv', permisos: ['monitoreo.view'] },
       { href: '/dashboard/estadisticas', etiqueta: 'Estadísticas', icono: 'BarChart3', permisos: ['stats.view'] },
+      // Quién hizo qué en la fila, los descansos y la caja (mig 243).
+      { href: '/dashboard/historial', etiqueta: 'Historial', icono: 'History', permisos: ['historial.view'] },
     ],
   },
   {
@@ -107,6 +111,9 @@ export const GRUPOS_NAV: readonly GrupoNav[] = [
     pestanas: [
       { href: '/dashboard/finanzas', etiqueta: 'Finanzas', icono: 'DollarSign', permisos: ['finances.view', 'salary.view'] },
       { href: '/dashboard/caja', etiqueta: 'Caja', icono: 'Receipt', permisos: ['caja.view'] },
+      // El arqueo del efectivo de la sucursal (mig 243). Va aparte de Caja para que
+      // un encargado pueda cerrar el efectivo sin ver transferencias ni cuentas.
+      { href: '/dashboard/cierre-caja', etiqueta: 'Cierre de caja', icono: 'Wallet', permisos: ['caja.cierre'] },
       { href: '/dashboard/comprobantes', etiqueta: 'Comprobantes', icono: 'ScanLine', permisos: ['comprobantes.view'] },
       { href: '/dashboard/conciliacion', etiqueta: 'Conciliación', icono: 'Scale', permisos: ['conciliacion.view'] },
       // "Facturación ARCA" y no "Facturación" a secas: el menú del avatar ya usa

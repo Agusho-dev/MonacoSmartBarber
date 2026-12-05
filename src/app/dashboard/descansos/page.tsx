@@ -2,12 +2,14 @@ import { createAdminClient } from '@/lib/supabase/server'
 import { getScopedBranchIds } from '@/lib/actions/branch-access'
 import { DescansosDashboard } from './descansos-client'
 import type { Metadata } from 'next'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export const metadata: Metadata = {
   title: 'Descansos | BarberOS',
 }
 
 export default async function DescansosPage() {
+  await exigirAccesoARuta('/dashboard/descansos')
   const supabase = createAdminClient()
   const branchIds = await getScopedBranchIds()
 

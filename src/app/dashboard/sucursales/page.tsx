@@ -3,8 +3,10 @@ import { getCurrentOrgId } from '@/lib/actions/org'
 import { getScopedBranchIds } from '@/lib/actions/branch-access'
 import { redirect } from 'next/navigation'
 import { SucursalesClient } from './sucursales-client'
+import { exigirAccesoARuta } from '@/lib/guardia-de-pagina'
 
 export default async function SucursalesPage() {
+  await exigirAccesoARuta('/dashboard/sucursales')
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
 
