@@ -12,6 +12,7 @@ function revisar(m: Mural, ancho: number, caso: string) {
     rs.push([`titulo ${b.id}`, b.titulo])
     if (b.pulso.h > 0) rs.push([`pulso ${b.id}`, b.pulso])
   }
+  if (m.mosaico?.panel) rs.push(['panel', m.mosaico.panel])
   for (const [k, r] of rs) {
     assert.ok(r.x >= 0 && r.x + r.w <= ancho + 1, `${caso}: ${k} se sale de costado (${JSON.stringify(r)} en ${ancho})`)
     assert.ok(r.y >= 0 && r.y + r.h <= m.alto + 1, `${caso}: ${k} se sale de abajo (${JSON.stringify(r)} en ${m.alto})`)
@@ -20,13 +21,44 @@ function revisar(m: Mural, ancho: number, caso: string) {
   for (const [k, r] of m.camaras) assert.ok(Math.abs(r.w / r.h - 16 / 9) < 0.03, `${caso}: ${k} no es 16:9 (${r.w}×${r.h})`)
 }
 
-test('cuatro locales con dos cámaras en una notebook: cuatro cuadrantes, todo a la vista', () => {
-  const m = acomodar(1132, 730, locales(2, 2, 2, 2), MEDIDAS_COMPU)
-  revisar(m, 1132, 'notebook')
-  assert.ok(m.alto <= 731, `scrollea: ${m.alto}`)
-  assert.equal(new Set(m.bloques.map((b) => b.titulo.x)).size, 2)
-  assert.equal(new Set(m.bloques.map((b) => b.titulo.y)).size, 2)
-  assert.ok(m.anchoCamara >= 265, `muy chicas: ${m.anchoCamara}`)
+test('cuatro locales con dos cámaras: en bloques, cuatro cuadrantes; en la compu gana el mosaico de 3×3', () => {
+  const enBloques = acomodar(1132, 730, locales(2, 2, 2, 2), { ...MEDIDAS_COMPU, mosaico: false })
+  revisar(enBloques, 1132, 'notebook en bloques')
+  assert.ok(enBloques.alto <= 731, `scrollea: ${enBloques.alto}`)
+  assert.equal(new Set(enBloques.bloques.map((b) => b.titulo.x)).size, 2)
+  assert.equal(new Set(enBloques.bloques.map((b) => b.titulo.y)).size, 2)
+  assert.ok(enBloques.anchoCamara >= 265, `muy chicas: ${enBloques.anchoCamara}`)
+
+  // El monitor de la captura de Nacho (10/dic/2026), una notebook y un monitor 16:9:
+  // las cámaras crecen al menos un 25 %, sin scrollear, y la casilla que sobra es
+  // para el equipo.
+  for (const [w, h] of [
+    [1372, 846],
+    [1132, 730],
+    [1872, 1000],
+  ]) {
+    const m = acomodar(w, h, locales(2, 2, 2, 2), MEDIDAS_COMPU)
+    const antes = acomodar(w, h, locales(2, 2, 2, 2), { ...MEDIDAS_COMPU, mosaico: false })
+    revisar(m, w, `mosaico ${w}×${h}`)
+    assert.ok(m.mosaico, `${w}×${h}: no eligió el mosaico`)
+    assert.equal(m.bloques.length, 0)
+    assert.ok(m.alto <= h + 1, `${w}×${h} scrollea: ${m.alto}`)
+    assert.ok(m.anchoCamara >= antes.anchoCamara * 1.25, `${w}×${h}: ${m.anchoCamara} contra ${antes.anchoCamara}`)
+    assert.equal(new Set([...m.camaras.values()].map((r) => r.x)).size, 3)
+    assert.equal(new Set([...m.camaras.values()].map((r) => r.y)).size, 3)
+    const p = m.mosaico.panel!
+    assert.ok(p && p.w >= m.anchoCamara - 1 && p.h >= m.anchoCamara * (9 / 16) - 1, `${w}×${h}: sin lugar para el equipo`)
+    // En el orden de las sucursales: las dos de cada local, seguidas.
+    const orden = [...m.camaras.entries()].sort(([, a], [, b]) => a.y - b.y || a.x - b.x).map(([k]) => k)
+    assert.deepEqual(orden, ['s0c0', 's0c1', 's1c0', 's1c1', 's2c0', 's2c1', 's3c0', 's3c1'])
+  }
+})
+
+test('el mosaico no va con una sola sucursal, con un local sin cámaras ni en el celular', () => {
+  assert.equal(acomodar(1372, 846, locales(2), MEDIDAS_COMPU).mosaico, null)
+  const conVacio = locales(2, 2, 2).concat({ id: 'nuevo', camaras: ['hueco:1', 'hueco:2'], vacio: true })
+  assert.equal(acomodar(1372, 846, conVacio, MEDIDAS_COMPU).mosaico, null)
+  assert.equal(acomodar(390, 700, locales(2, 2, 2, 2), MEDIDAS_CELULAR).mosaico, null)
 })
 
 test('una sola sucursal (un encargado) aprovecha la pantalla', () => {
@@ -56,8 +88,9 @@ test('más lugar nunca achica las cámaras', () => {
     let antes = 0
     for (let a = 900; a <= 2400; a += 100) {
       const w = acomodar(a, (a * 9) / 16, locales(...n), MEDIDAS_COMPU).anchoCamara
-      // Lo que pesa la preferencia por ver al equipo en lista (acomodar.ts), y no más.
-      assert.ok(w >= antes / 1.08 - 1, `${n}: con ${a} quedó en ${w} y antes ${antes}`)
+      // Lo que pesan las preferencias (acomodar.ts), y no más: ver al equipo en lista
+      // (CON_LISTA, 1,08) y los bloques por local frente al mosaico (MOSAICO_SI, 1,15).
+      assert.ok(w >= antes / 1.15 - 1, `${n}: con ${a} quedó en ${w} y antes ${antes}`)
       antes = w
     }
   }

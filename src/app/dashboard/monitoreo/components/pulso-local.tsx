@@ -10,9 +10,9 @@
 import { Coffee } from 'lucide-react'
 import { nivelEspera } from '@/components/barber/fila/espera'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import type { BarberoPulso, PulsoSucursal } from '@/lib/monitoreo/tipos'
+import type { BarberoPulso, Pulso, PulsoSucursal, SucursalUi } from '@/lib/monitoreo/tipos'
 import { cn } from '@/lib/utils'
-import { nombreCorto, plural } from './textos'
+import { horarioDe, nombreCorto, plural } from './textos'
 
 const minutosDesde = (ms: number | null, ahora: number) => (ms === null ? 0 : Math.max(0, Math.floor((ahora - ms) / 60_000)))
 
@@ -117,5 +117,40 @@ export function RenglonPulso({ pulso, ahora }: { pulso: PulsoSucursal | null; ah
         )
       })}
     </p>
+  )
+}
+
+/** Lo que ocupa un local en el tablero con su equipo en lista (título y dos renglones). */
+const ALTO_LOCAL_EN_LISTA = 104
+
+/**
+ * El equipo de todos los locales, en la casilla que sobra del mosaico (ver
+ * acomodar.ts). Si entra, cada local con su equipo en lista; si no, en un renglón.
+ */
+export function TableroPulso({ sucursales, pulso, ahora, alto, alElegirSucursal }: { sucursales: SucursalUi[]; pulso: Pulso | null; ahora: number; alto: number; alElegirSucursal: (id: string) => void }) {
+  const enLista = alto >= sucursales.length * ALTO_LOCAL_EN_LISTA
+  return (
+    <div className="mon-sin-barra flex size-full flex-col gap-3 overflow-y-auto rounded-[10px] border border-white/8 bg-white/[0.03] px-3.5 py-3">
+      {sucursales.map((s) => {
+        const p = pulso?.sucursales[s.id] ?? null
+        const horario = horarioDe(s, ahora)
+        return (
+          <section key={s.id} aria-label={s.nombre} className="min-w-0">
+            <header className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => alElegirSucursal(s.id)}
+                title={`Ver sólo ${s.nombre}`}
+                className="-mx-1.5 min-w-0 rounded-md px-1.5 text-[14px] font-semibold outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                <span className="block truncate">{s.nombre}</span>
+              </button>
+              <ResumenPulso pulso={p} ahora={ahora} abierto={horario.abierto} abre={horario.abre} className="ml-auto" />
+            </header>
+            {enLista ? <ListaPulso pulso={p} ahora={ahora} /> : <div className="h-7"><RenglonPulso pulso={p} ahora={ahora} /></div>}
+          </section>
+        )
+      })}
+    </div>
   )
 }

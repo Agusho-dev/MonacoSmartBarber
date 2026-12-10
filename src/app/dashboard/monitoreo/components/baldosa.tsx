@@ -89,10 +89,12 @@ interface Props {
   tecla: number | null
   alAbrir: (id: string) => void
   registrar: (id: string, v: HTMLVideoElement | null) => void
+  /** En el mosaico no hay título por local: la baldosa dice de cuál es. */
+  conSucursal?: boolean
 }
 
 /** Una cámara del mural. Toda la baldosa es el botón que la agranda. */
-export const Baldosa = memo(function Baldosa({ camara, sucursal, ahora, ancho, tecla, alAbrir, registrar }: Props) {
+export const Baldosa = memo(function Baldosa({ camara, sucursal, ahora, ancho, tecla, alAbrir, registrar, conSucursal = false }: Props) {
   const conexion = useConexion(sucursal.id)
   const estado = useEstadoBaldosa(camara, sucursal, ahora)
   const chica = ancho < 330
@@ -108,7 +110,11 @@ export const Baldosa = memo(function Baldosa({ camara, sucursal, ahora, ancho, t
       <CartelDeEstado estado={estado} talle={ancho < 230 ? 'mini' : chica ? 'chico' : 'entero'} eco={sucursal.camaras[0]?.id !== camara.id} />
       {/* El nombre va siempre, chico: con dos cámaras parecidas hace falta. */}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-linear-to-t from-black/60 to-transparent px-2.5 pt-6 pb-1.5">
-        <span className={cn('truncate font-medium text-white', chica ? 'text-xs' : 'text-[13px]')}>{camara.nombre}</span>
+        <span className={cn('truncate font-medium text-white', chica ? 'text-xs' : 'text-[13px]')}>
+          {conSucursal && <span className="font-semibold">{sucursal.nombre}</span>}
+          {conSucursal && <span className="text-white/60"> · </span>}
+          <span className={cn(conSucursal && 'text-white/85')}>{camara.nombre}</span>
+        </span>
         <span className="flex shrink-0 items-center gap-1.5 text-white/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 max-lg:hidden">
           {tecla !== null && <kbd className="rounded bg-black/50 px-1.5 font-mono text-[11px] leading-4">{tecla}</kbd>}
           <Maximize2 className="size-3.5" aria-hidden />

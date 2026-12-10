@@ -11,7 +11,7 @@ import type { Pulso, SucursalUi } from '@/lib/monitoreo/tipos'
 import { cn } from '@/lib/utils'
 import { Baldosa, Hueco } from './baldosa'
 import { useTamano } from './hooks'
-import { ListaPulso, RenglonPulso, ResumenPulso } from './pulso-local'
+import { ListaPulso, RenglonPulso, ResumenPulso, TableroPulso } from './pulso-local'
 import { horarioDe } from './textos'
 
 interface Props {
@@ -46,7 +46,7 @@ export function Mural({ sucursales, pulso, ahora, celular, soloSucursal, alAbrir
 
   const visibles = useMemo(() => (soloSucursal ? sucursales.filter((s) => s.id === soloSucursal) : sucursales), [sucursales, soloSucursal])
   const mural = useMemo(
-    () => acomodar(w, h, visibles.map((s) => ({ id: s.id, camaras: s.camaras.length ? s.camaras.map((c) => c.id) : HUECOS.map((n) => idHueco(s.id, n)) })), medidas),
+    () => acomodar(w, h, visibles.map((s) => ({ id: s.id, camaras: s.camaras.length ? s.camaras.map((c) => c.id) : HUECOS.map((n) => idHueco(s.id, n)), vacio: s.camaras.length === 0 })), medidas),
     [w, h, visibles, medidas],
   )
   useEffect(() => {
@@ -112,7 +112,7 @@ export function Mural({ sucursales, pulso, ahora, celular, soloSucursal, alAbrir
                     const { r, fuera } = lugar(c.id)
                     return (
                       <div key={c.id} className="mon-pieza" style={estiloDe(r)} data-fuera={fuera || undefined} inert={fuera}>
-                        <Baldosa camara={c} sucursal={s} ahora={ahora} ancho={r.w} tecla={teclas.get(c.id) ?? null} alAbrir={alAbrirCamara} registrar={registrar} />
+                        <Baldosa camara={c} sucursal={s} ahora={ahora} ancho={r.w} tecla={teclas.get(c.id) ?? null} alAbrir={alAbrirCamara} registrar={registrar} conSucursal={mural.mosaico !== null} />
                       </div>
                     )
                   })}
@@ -149,6 +149,12 @@ export function Mural({ sucursales, pulso, ahora, celular, soloSucursal, alAbrir
                 </section>
               )
             })}
+          {/* El mosaico: el equipo de todos los locales en la casilla que sobra. */}
+          {w > 0 && mural.mosaico?.panel && (
+            <div className="mon-pieza" style={estiloDe(mural.mosaico.panel)}>
+              <TableroPulso sucursales={visibles} pulso={pulso} ahora={ahora} alto={mural.mosaico.panel.h} alElegirSucursal={alElegirSucursal} />
+            </div>
+          )}
         </div>
       </div>
     </div>
