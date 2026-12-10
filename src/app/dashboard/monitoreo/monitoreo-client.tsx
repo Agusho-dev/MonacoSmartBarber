@@ -9,7 +9,8 @@ import './monitoreo.css'
 // el lugar, sin los márgenes del dashboard ni su scroll.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Maximize, Minimize, Settings2, WifiOff } from 'lucide-react'
+import { CircleAlert, Maximize, Minimize, Settings2, WifiOff } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useEsCelular } from '@/hooks/use-es-celular'
@@ -21,14 +22,30 @@ import type { Calidad } from '@/lib/monitoreo/protocolo'
 import { cn } from '@/lib/utils'
 import { Escena } from './components/escena'
 import { HojaLocal } from './components/hoja-local'
+import { estadoGrabacionLocal } from './components/estado-grabacion'
+import { HojaGrabacion } from './components/hoja-grabacion'
 import { DialogoIntermediario } from './components/hoja-intermediario'
 import { useAhora, useConexion, useVersionConexiones, useVista } from './components/hooks'
 import { escribiendo } from './components/mando'
 import { Mural } from './components/mural'
 import { plural } from './components/textos'
 
+/** Cómo volvió de Google al conectar el Drive (/api/monitoreo/drive/vuelta). */
+export type VueltaDrive = 'conectado' | 'confirmar' | 'vencido' | 'cancelado' | 'sin_permiso' | 'fallo'
+
+const AVISO_VUELTA: Record<VueltaDrive, { ok: boolean; texto: string }> = {
+  conectado: { ok: true, texto: 'Listo: Google Drive conectado. En un par de minutos sube el primer archivo de cada cámara.' },
+  confirmar: { ok: true, texto: 'Se conectó la cuenta. Falta confirmar que es la correcta.' },
+  vencido: { ok: false, texto: 'La conexión tardó demasiado. Probá de nuevo.' },
+  cancelado: { ok: false, texto: 'No se conectó: se canceló en Google.' },
+  sin_permiso: { ok: false, texto: 'Hay que dejar tildado el permiso de Google Drive. Probá de nuevo.' },
+  fallo: { ok: false, texto: 'No pudimos conectar Google Drive. Probá de nuevo.' },
+}
+
 interface Props {
   inicial: { datos: DatosMonitoreo; pulso: Pulso | null; sesion: SesionVisor | null; ahora: number }
+  /** Volvió de Google: se abre la hoja de la grabación con el aviso. */
+  vueltaDrive?: VueltaDrive | null
 }
 
 const PULSO_CADA_MS = 20_000
@@ -36,7 +53,7 @@ const DATOS_CADA_MS = 45_000
 /** Con cámaras así de grandes en pantalla (en píxeles de verdad), la liviana se ve blanda. */
 const PIXELES_PARA_NITIDA = 1000
 
-export function MonitoreoClient({ inicial }: Props) {
+export function MonitoreoClient({ inicial, vueltaDrive = null }: Props) {
   const [datos, setDatos] = useState(inicial.datos)
   const [pulso, setPulso] = useState(inicial.pulso)
   const ahora = useAhora(inicial.ahora)
@@ -44,7 +61,19 @@ export function MonitoreoClient({ inicial }: Props) {
   const { vista, abrirCamara, cerrarCamara, verSucursal } = useVista()
   const [administrando, setAdministrando] = useState<string | null>(null)
   const [intermediario, setIntermediario] = useState(false)
+  const [grabacion, setGrabacion] = useState(vueltaDrive !== null)
   const raiz = useRef<HTMLDivElement>(null)
+
+  // Volvió de Google: el aviso, una vez, y la dirección queda limpia.
+  useEffect(() => {
+    if (!vueltaDrive) return
+    const a = AVISO_VUELTA[vueltaDrive]
+    if (a.ok) toast.success(a.texto)
+    else toast.error(a.texto)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('drive')
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+  }, [vueltaDrive])
 
   // ── Conexiones ──
   const sesionInicial = useRef(inicial.sesion)
@@ -134,7 +163,7 @@ export function MonitoreoClient({ inicial }: Props) {
                 ))}
               </div>
             )}
-            <Resumen sucursales={conCamaras} alAbrirCamara={abrirCamara} />
+            <Resumen sucursales={conCamaras} alAbrirCamara={abrirCamara} grabacion={datos.grabacion} ahora={ahora} alAbrirGrabacion={() => setGrabacion(true)} />
             <div className="ml-auto flex shrink-0 items-center gap-1">
               {permisos.gestionar && !completa && (
                 <DropdownMenu>
@@ -152,6 +181,7 @@ export function MonitoreoClient({ inicial }: Props) {
                       </DropdownMenuItem>
                     ))}
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => setGrabacion(true)}>Grabación en Google Drive</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setIntermediario(true)}>Ver desde cualquier red</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -217,6 +247,7 @@ export function MonitoreoClient({ inicial }: Props) {
             alCambiar={cambioLaConfiguracion}
           />
           <DialogoIntermediario abierto={intermediario} puesto={datos.conIntermediario} alCerrar={() => setIntermediario(false)} alCambiar={cambioLaConfiguracion} />
+          <HojaGrabacion abierta={grabacion} sucursales={sucursales} ahora={ahora} alCerrar={() => setGrabacion(false)} alCambiar={refrescarDatos} />
         </>
       )}
     </div>
@@ -253,7 +284,19 @@ function PrimerosPasos() {
 
 // ── El renglón de arriba: cómo está todo ────────────────────────────────────
 
-function Resumen({ sucursales, alAbrirCamara }: { sucursales: SucursalUi[]; alAbrirCamara: (id: string) => void }) {
+function Resumen({
+  sucursales,
+  alAbrirCamara,
+  grabacion,
+  ahora,
+  alAbrirGrabacion,
+}: {
+  sucursales: SucursalUi[]
+  alAbrirCamara: (id: string) => void
+  grabacion: DatosMonitoreo['grabacion']
+  ahora: number
+  alAbrirGrabacion: () => void
+}) {
   const total = sucursales.reduce((n, s) => n + s.camaras.length, 0)
   /** Null = ese local todavía se está conectando por primera vez. */
   const [vivas, setVivas] = useState<Record<string, number | null>>({})
@@ -263,6 +306,8 @@ function Resumen({ sucursales, alAbrirCamara }: { sucursales: SucursalUi[]; alAb
   // «0 de 8» en el primer segundo parece una falla.
   const abriendo = bien === 0 && sucursales.some((s) => (vivas[s.id] ?? null) === null)
   const mala = sucursales.flatMap((s) => s.camaras).find((c) => c.estado === 'sin_senal')
+  // La grabación habla sólo si algo falla (y si no hay ya una cámara sin señal, que es lo primero).
+  const problemaGrabacion = mala ? null : problemaDeGrabacion(sucursales, grabacion, ahora)
   return (
     <p className="min-w-0 truncate text-[13px] text-muted-foreground" aria-live="polite">
       {sucursales.map((s) => (
@@ -281,8 +326,37 @@ function Resumen({ sucursales, alAbrirCamara }: { sucursales: SucursalUi[]; alAb
           {mala.nombre} de {sucursales.find((s) => s.id === mala.sucursalId)?.nombre} sin señal
         </button>
       )}
+      {problemaGrabacion && (
+        <button type="button" onClick={alAbrirGrabacion} className="ml-3 inline-flex items-center gap-1.5 rounded-sm text-amber-400 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          <CircleAlert className="size-3.5" aria-hidden />
+          {problemaGrabacion}
+        </button>
+      )}
     </p>
   )
+}
+
+/** Lo primero que falla de la grabación, en pocas palabras. Null = todo bien (o no se graba). */
+function problemaDeGrabacion(sucursales: SucursalUi[], g: DatosMonitoreo['grabacion'], ahora: number): string | null {
+  if (!g) return null
+  if (g.problemaDrive) return g.problemaDrive
+  if (!g.graba) return null
+  for (const s of sucursales) {
+    if (s.camaras.length === 0) continue
+    const e = estadoGrabacionLocal(
+      {
+        vinculado: s.puente?.vinculado === true,
+        enLinea: s.puente?.enLinea === true,
+        aparato: s.puente?.equipo.esTablet === false ? 'compu' : 'tablet',
+        puente: s.puente?.grabacion ?? null,
+        camaras: s.camaras.map((c) => ({ nombre: c.nombre, grabar: !g.sinGrabar.includes(c.id), grabando: s.puente?.grabacion?.grabando.includes(c.id) ?? false, enVivo: c.estado === 'en_vivo' })),
+      },
+      ahora,
+    )
+    // Una tablet desconectada ya se ve en el mural: acá se dice sólo lo de la grabación.
+    if (e.tipo === 'falla' && s.puente?.enLinea) return `${s.nombre}: ${e.texto[0].toLowerCase()}${e.texto.slice(1)}`
+  }
+  return null
 }
 
 /** Cuenta las de un local con lo que dice su conexión. Sin dibujo: cada local tiene la suya. */

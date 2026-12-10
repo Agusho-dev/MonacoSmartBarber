@@ -8,12 +8,14 @@ import { createAdminClient } from '@/lib/supabase/server'
 import { getActiveTimezone } from '@/lib/i18n'
 import { getLocalDayBounds } from '@/lib/time-utils'
 import type { AccesoMonitoreo } from './acceso'
+import { grabaSegun, hayDrive, leerFilaDrive } from './drive/servidor'
+import type { EstadoGrabacionPuente } from './grabacion'
 import { programaPara } from './programa'
 import type { EstadoVivo, MotivoSinSenal } from './protocolo'
 import { PUENTE_EN_LINEA_MS, type BarberoPulso, type CamaraConfigUi, type CamaraUi, type DatosMonitoreo, type Pulso, type PuenteUi, type SucursalUi } from './tipos'
 
-const CAMARA_UI = 'id, branch_id, nombre, orden, estado, motivo, detalle, estado_at, ultimo_vivo_at, modelo, con_sonido'
-const PUENTE_UI = 'branch_id, secreto_cifrado, vinculado_at, ultimo_latido_at, version, equipo'
+const CAMARA_UI = 'id, branch_id, nombre, orden, estado, motivo, detalle, estado_at, ultimo_vivo_at, modelo, con_sonido, grabar'
+const PUENTE_UI = 'branch_id, secreto_cifrado, vinculado_at, ultimo_latido_at, version, equipo, grabacion'
 
 interface FilaCamaraUi {
   id: string
@@ -50,6 +52,7 @@ interface FilaPuenteUi {
   ultimo_latido_at: string | null
   version: string | null
   equipo: Record<string, unknown> | null
+  grabacion: Record<string, unknown> | null
 }
 
 function aPuenteUi(f: FilaPuenteUi): PuenteUi {
@@ -62,14 +65,15 @@ function aPuenteUi(f: FilaPuenteUi): PuenteUi {
     vinculadoAt: f.vinculado_at,
     equipo: { nombre: String(e.nombre ?? ''), so: String(e.so ?? ''), ip: String(e.ip ?? ''), esTablet: plataforma.startsWith('android'), limitada: e.bateria === 'limitada' },
     alDia: f.version === null || f.version === programaPara(plataforma).version || f.version === 'desarrollo',
+    grabacion: f.grabacion && Object.keys(f.grabacion).length ? (f.grabacion as unknown as EstadoGrabacionPuente) : null,
   }
 }
 
 /** Las sucursales de esta persona con su puente y sus cámaras. Tira si la base no contesta: nunca «no hay cámaras» por un error. */
 export async function leerMonitoreo(acceso: AccesoMonitoreo): Promise<DatosMonitoreo> {
   const admin = createAdminClient()
-  if (acceso.sucursales.length === 0) return { sucursales: [], permisos: acceso.permisos, conIntermediario: false }
-  const [sucursales, puentes, camaras, ajustes] = await Promise.all([
+  if (acceso.sucursales.length === 0) return { sucursales: [], permisos: acceso.permisos, conIntermediario: false, grabacion: null }
+  const [sucursales, puentes, camaras, ajustes, drive] = await Promise.all([
     admin
       .from('branches')
       .select('id, name, slug, timezone, business_hours_open, business_hours_close, business_days')
@@ -80,6 +84,7 @@ export async function leerMonitoreo(acceso: AccesoMonitoreo): Promise<DatosMonit
     admin.from('monitoreo_puentes').select(PUENTE_UI).eq('organization_id', acceso.orgId).in('branch_id', acceso.sucursales),
     admin.from('monitoreo_camaras').select(CAMARA_UI).eq('organization_id', acceso.orgId).in('branch_id', acceso.sucursales).order('orden').order('created_at').limit(200),
     admin.from('monitoreo_ajustes').select('turn_key_id').eq('organization_id', acceso.orgId).maybeSingle(),
+    acceso.permisos.gestionar ? leerFilaDrive(admin, acceso.orgId).catch(() => null) : Promise.resolve(null),
   ])
   for (const r of [sucursales, puentes, camaras]) if (r.error) throw new Error(`[monitoreo] ${r.error.message}`)
   const p = new Map(((puentes.data ?? []) as FilaPuenteUi[]).map((f) => [f.branch_id, aPuenteUi(f)]))
@@ -104,14 +109,21 @@ export async function leerMonitoreo(acceso: AccesoMonitoreo): Promise<DatosMonit
     sucursales: visibles,
     permisos: acceso.permisos,
     conIntermediario: !!ajustes.data?.turn_key_id,
+    grabacion: acceso.permisos.gestionar && drive?.drive_estado
+      ? {
+          graba: grabaSegun(drive),
+          sinGrabar: ((camaras.data ?? []) as unknown as { id: string; grabar: boolean }[]).filter((x) => x.grabar === false).map((x) => x.id),
+          problemaDrive: drive.drive_estado === 'revocado' ? 'Google cortó el acceso al Drive' : !drive.drive_confirmado_at ? 'Falta confirmar la cuenta de Drive' : null,
+        }
+      : null,
   }
 }
 
 /** La configuración de las cámaras de una sucursal, para administrarlas. Sin la clave. */
-export async function leerConfiguracion(acceso: AccesoMonitoreo, sucursalId: string): Promise<{ puente: PuenteUi | null; camaras: CamaraConfigUi[] }> {
+export async function leerConfiguracion(acceso: AccesoMonitoreo, sucursalId: string): Promise<{ puente: PuenteUi | null; camaras: CamaraConfigUi[]; grabacion: boolean }> {
   const admin = createAdminClient()
   const desde = new Date(Date.now() - 7 * 86_400_000).toISOString()
-  const [puente, camaras, eventos] = await Promise.all([
+  const [puente, camaras, eventos, drive] = await Promise.all([
     admin.from('monitoreo_puentes').select(PUENTE_UI).eq('organization_id', acceso.orgId).eq('branch_id', sucursalId).maybeSingle(),
     admin
       .from('monitoreo_camaras')
@@ -122,6 +134,7 @@ export async function leerConfiguracion(acceso: AccesoMonitoreo, sucursalId: str
       .order('created_at')
       .limit(50),
     admin.from('monitoreo_eventos').select('camara_id, empezo_at, termino_at').eq('branch_id', sucursalId).eq('tipo', 'camara_sin_senal').gte('empezo_at', desde).limit(1000),
+    leerFilaDrive(admin, acceso.orgId).catch(() => null),
   ])
   for (const r of [puente, camaras, eventos]) if (r.error) throw new Error(`[monitoreo] ${r.error.message}`)
   type Fila = FilaCamaraUi & {
@@ -136,9 +149,11 @@ export async function leerConfiguracion(acceso: AccesoMonitoreo, sucursalId: str
     firmware: string | null
     invertir_x: boolean
     invertir_y: boolean
+    grabar: boolean
     medicion: { ancho?: number; alto?: number; cps?: number; kbps?: number; giro?: boolean } | null
   }
   return {
+    grabacion: hayDrive(drive),
     puente: puente.data ? aPuenteUi(puente.data as FilaPuenteUi) : null,
     camaras: ((camaras.data ?? []) as unknown as Fila[]).map((f) => {
       const cortes = (eventos.data ?? []).filter((e) => e.camara_id === f.id)
@@ -156,6 +171,7 @@ export async function leerConfiguracion(acceso: AccesoMonitoreo, sucursalId: str
         firmware: f.firmware,
         invertirX: f.invertir_x,
         invertirY: f.invertir_y,
+        grabar: f.grabar !== false,
         ancho: f.medicion?.ancho ?? 0,
         alto: f.medicion?.alto ?? 0,
         cps: f.medicion?.cps ?? 0,

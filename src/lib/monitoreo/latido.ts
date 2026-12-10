@@ -9,6 +9,9 @@ import 'server-only'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/server'
 import { esDireccionDelLocal } from './direccion'
+import { grabaSegun, leerFilaDrive } from './drive/servidor'
+import { SEGUNDOS_POR_ARCHIVO, DIAS_POR_DEFECTO, type OrdenGrabacion } from './grabacion'
+import { EstadoGrabacionLatido } from './grabaciones'
 import { programaPara } from './programa'
 import { descifrarSecreto, huella, type PuenteAutenticado } from './servidor'
 
@@ -57,6 +60,8 @@ export const CuerpoLatido = z.object({
         ...(e.salud ? { salud: t(e.salud, 900) } : {}),
       }
     }),
+  // Lo que cuenta de la grabación (mig 244). Un puente viejo no lo manda.
+  grabacion: EstadoGrabacionLatido,
   camaras: z
     .array(z.unknown())
     .catch([])
@@ -74,7 +79,7 @@ const PUENTE_CAIDO_MS = 4 * 60_000
 const MEDICION_CADA_MS = 10 * 60_000
 
 const COLUMNAS =
-  'id, nombre, host, puerto_rtsp, puerto_onvif, ruta_nitida, ruta_fluida, usuario, clave_cifrada, identidad, marca, modelo, firmware, con_sonido, invertir_x, invertir_y, config_at, estado, motivo, ultimo_vivo_at, medicion, updated_at'
+  'id, nombre, host, puerto_rtsp, puerto_onvif, ruta_nitida, ruta_fluida, usuario, clave_cifrada, identidad, marca, modelo, firmware, con_sonido, invertir_x, invertir_y, grabar, config_at, estado, motivo, ultimo_vivo_at, medicion, updated_at'
 
 interface FilaCamara {
   id: string
@@ -93,6 +98,7 @@ interface FilaCamara {
   con_sonido: boolean
   invertir_x: boolean
   invertir_y: boolean
+  grabar: boolean
   config_at: string
   estado: string
   motivo: string | null
@@ -106,9 +112,11 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
   const ahora = new Date()
   const iso = ahora.toISOString()
 
-  const [camaras, sucursal] = await Promise.all([
+  const [camaras, sucursal, drive] = await Promise.all([
     admin.from('monitoreo_camaras').select(COLUMNAS).eq('branch_id', puente.branchId).order('orden').order('created_at'),
     admin.from('branches').select('name, organizations(name)').eq('id', puente.branchId).maybeSingle(),
+    // Si la base no contesta, tira como las otras: el puente sigue como estaba (no deja de grabar por un error).
+    leerFilaDrive(admin, puente.organizationId),
   ])
   if (camaras.error) throw new Error(`[monitoreo] monitoreo_camaras: ${camaras.error.message}`)
   if (sucursal.error) throw new Error(`[monitoreo] branches: ${sucursal.error.message}`)
@@ -171,7 +179,7 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
     const desde = new Date(ahora.getTime() - 180 * 86_400_000).toISOString()
     escrituras.push(admin.from('monitoreo_eventos').delete().eq('branch_id', puente.branchId).in('tipo', ['camara_sin_senal', 'puente_desconectado']).lt('empezo_at', desde))
   }
-  escrituras.push(admin.from('monitoreo_puentes').update({ ultimo_latido_at: iso, version: cuerpo.version, equipo: cuerpo.equipo, updated_at: iso }).eq('id', puente.id))
+  escrituras.push(admin.from('monitoreo_puentes').update({ ultimo_latido_at: iso, version: cuerpo.version, equipo: cuerpo.equipo, grabacion: cuerpo.grabacion ?? {}, updated_at: iso }).eq('id', puente.id))
 
   const [firmes, choques] = await Promise.all([Promise.all(escrituras), Promise.all(conChoque)])
   for (const { error } of firmes) if (error) console.error('[monitoreo] latido:', error.message)
@@ -179,6 +187,7 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
 
   const s = sucursal.data as unknown as { name: string; organizations: { name: string } | null } | null
   const programa = programaPara(cuerpo.equipo.plataforma)
+  const grabacion: OrdenGrabacion = { activa: grabaSegun(drive), dias: drive?.grabacion_dias ?? DIAS_POR_DEFECTO, segundos: SEGUNDOS_POR_ARCHIVO }
   return {
     ok: true as const,
     ahora: Date.now(),
@@ -189,6 +198,7 @@ export async function procesarLatido(puente: PuenteAutenticado, cuerpo: CuerpoLa
     ...(cuerpo.rev === rev ? {} : { camaras: await Promise.all(filas.map(aConfig)) }),
     programa: { version: programa.version, sha256: programa.sha256, ruta: programa.ruta },
     proximoMs: 60_000,
+    grabacion,
   }
 }
 
@@ -208,5 +218,6 @@ async function aConfig(f: FilaCamara) {
     conSonido: f.con_sonido,
     invertirX: f.invertir_x,
     invertirY: f.invertir_y,
+    grabar: f.grabar,
   }
 }

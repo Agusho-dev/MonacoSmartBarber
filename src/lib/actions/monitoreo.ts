@@ -12,7 +12,11 @@ import { ALFABETO_CODIGO, LARGO_CODIGO, MINUTOS_CODIGO } from '@/lib/monitoreo/c
 import { leerConfiguracion, leerMonitoreo, leerPulso } from '@/lib/monitoreo/datos'
 import { esDireccionDelLocal } from '@/lib/monitoreo/direccion'
 import { comandoInstalar, esOrigenSeguro, type SistemaLocal } from '@/lib/monitoreo/instalador'
-import { avisarCambioDeCamaras, cifrarSecreto, despedirPuente, huella, olvidarIntermediario, pedirCredencialesTurn } from '@/lib/monitoreo/servidor'
+import * as googleDrive from '@/lib/monitoreo/drive/api'
+import { avisarPuentes, leerFilaDrive, prepararConexion, urlsGoogle } from '@/lib/monitoreo/drive/servidor'
+import { DIAS_POSIBLES } from '@/lib/monitoreo/grabacion'
+import { leerEstadoGrabacion, puedeConfigurarGrabacion, type EstadoGrabacionUi } from '@/lib/monitoreo/grabaciones'
+import { avisarCambioDeCamaras, cifrarSecreto, descifrarSecreto, despedirPuente, huella, olvidarIntermediario, pedirCredencialesTurn } from '@/lib/monitoreo/servidor'
 import type { CamaraConfigUi, DatosMonitoreo, Pulso, PuenteUi, Resultado } from '@/lib/monitoreo/tipos'
 import { createAdminClient } from '@/lib/supabase/server'
 import { isValidUUID } from '@/lib/validation'
@@ -60,7 +64,7 @@ export async function obtenerPulso(): Promise<Resultado<{ pulso: Pulso }>> {
   }
 }
 
-export async function obtenerConfiguracion(sucursalId: string): Promise<Resultado<{ puente: PuenteUi | null; camaras: CamaraConfigUi[] }>> {
+export async function obtenerConfiguracion(sucursalId: string): Promise<Resultado<{ puente: PuenteUi | null; camaras: CamaraConfigUi[]; grabacion: boolean }>> {
   try {
     const acceso = await administrar(sucursalId)
     if (!acceso) return SIN_PERMISO
@@ -220,6 +224,7 @@ const CambiosCamara = z
     conSonido: z.boolean(),
     invertirX: z.boolean(),
     invertirY: z.boolean(),
+    grabar: z.boolean(),
   })
   .partial()
   .strict()
@@ -242,6 +247,7 @@ export async function editarCamara(camaraId: string, entrada: z.input<typeof Cam
     if (c.conSonido !== undefined) cambios.con_sonido = c.conSonido
     if (c.invertirX !== undefined) cambios.invertir_x = c.invertirX
     if (c.invertirY !== undefined) cambios.invertir_y = c.invertirY
+    if (c.grabar !== undefined) cambios.grabar = c.grabar
     if (Object.keys(cambios).length === 0) return { ok: true }
     // Otra dirección puede ser otra cámara: se vuelve a averiguar cuál es.
     if (c.host !== undefined) cambios.identidad = null
@@ -323,5 +329,134 @@ export async function quitarIntermediario(): Promise<Resultado> {
     return { ok: true }
   } catch (e) {
     return fallo('intermediario', e, 'No pudimos quitarlo. Probá de nuevo.')
+  }
+}
+
+// ── La grabación en Google Drive (mig 244) ──────────────────────────────────
+//
+// Conectar, pausar y desconectar es de quien administra las cámaras de TODAS las
+// sucursales: el Drive guarda las de todas, y un encargado de un local no puede
+// mandarlas a otra cuenta.
+
+const SIN_PERMISO_GRABACION = { ok: false as const, error: 'Sólo quien administra las cámaras de todas las sucursales puede cambiar la grabación.' }
+
+async function configurarGrabacion(): Promise<AccesoMonitoreo | null> {
+  const acceso = await accesoMonitoreo()
+  return acceso && (await puedeConfigurarGrabacion(acceso)) ? acceso : null
+}
+
+export async function obtenerGrabacion(): Promise<Resultado<{ grabacion: EstadoGrabacionUi }>> {
+  try {
+    const acceso = await accesoMonitoreo()
+    if (!acceso?.permisos.gestionar) return SIN_PERMISO
+    return { ok: true, grabacion: await leerEstadoGrabacion(acceso) }
+  } catch (e) {
+    return fallo('grabación', e, 'No pudimos leer cómo está la grabación.')
+  }
+}
+
+/** La dirección de Google para elegir la cuenta y dar permiso. La pantalla la abre. */
+export async function conectarDrive(): Promise<Resultado<{ url: string }>> {
+  try {
+    const acceso = await configurarGrabacion()
+    if (!acceso) return SIN_PERMISO_GRABACION
+    return await prepararConexion(acceso.orgId, acceso.usuario)
+  } catch (e) {
+    return fallo('conectar Drive', e, 'No pudimos preparar la conexión. Probá de nuevo.')
+  }
+}
+
+/** Se conectó desde otra hoja (sin la sesión): alguien mira la cuenta y dice que es la correcta. */
+export async function confirmarDrive(): Promise<Resultado> {
+  try {
+    const acceso = await configurarGrabacion()
+    if (!acceso) return SIN_PERMISO_GRABACION
+    const admin = createAdminClient()
+    const ahora = new Date().toISOString()
+    const { data, error } = await admin
+      .from('monitoreo_ajustes')
+      .update({ drive_confirmado_at: ahora, grabacion_activa: true, actualizado_por: acceso.usuario, updated_at: ahora })
+      .eq('organization_id', acceso.orgId)
+      .eq('drive_estado', 'conectado')
+      .select('organization_id')
+    if (error) throw new Error(error.message)
+    if (!data?.length) return { ok: false, error: 'No hay ninguna cuenta para confirmar. Conectá el Drive de nuevo.' }
+    await avisarPuentes(admin, acceso.orgId)
+    return { ok: true }
+  } catch (e) {
+    return fallo('confirmar Drive', e, 'No pudimos guardar. Probá de nuevo.')
+  }
+}
+
+const AjustesGrabacion = z
+  .object({ activa: z.boolean(), dias: z.number().int().refine((d) => (DIAS_POSIBLES as readonly number[]).includes(d), 'Elegí cuántos días se guarda.') })
+  .partial()
+  .strict()
+
+/** Pausar o seguir, y cuántos días se guarda. */
+export async function guardarGrabacion(entrada: z.input<typeof AjustesGrabacion>): Promise<Resultado> {
+  try {
+    const acceso = await configurarGrabacion()
+    if (!acceso) return SIN_PERMISO_GRABACION
+    const d = AjustesGrabacion.safeParse(entrada)
+    if (!d.success) return { ok: false, error: primerError(d.error) }
+    if (d.data.activa === undefined && d.data.dias === undefined) return { ok: true }
+    const admin = createAdminClient()
+    const { error } = await admin
+      .from('monitoreo_ajustes')
+      .upsert(
+        {
+          organization_id: acceso.orgId,
+          ...(d.data.activa !== undefined ? { grabacion_activa: d.data.activa } : {}),
+          ...(d.data.dias !== undefined ? { grabacion_dias: d.data.dias } : {}),
+          actualizado_por: acceso.usuario,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'organization_id' },
+      )
+    if (error) throw new Error(error.message)
+    await avisarPuentes(admin, acceso.orgId)
+    return { ok: true }
+  } catch (e) {
+    return fallo('grabación', e, 'No pudimos guardar. Probá de nuevo.')
+  }
+}
+
+/**
+ * Deja de grabar y se olvida de la cuenta. Lo que ya está en Drive queda ahí: desde
+ * acá ya no se puede borrar (la pantalla lo avisa antes).
+ */
+export async function desconectarDrive(): Promise<Resultado> {
+  try {
+    const acceso = await configurarGrabacion()
+    if (!acceso) return SIN_PERMISO_GRABACION
+    const admin = createAdminClient()
+    const fila = await leerFilaDrive(admin, acceso.orgId)
+    const ahora = new Date().toISOString()
+    const { error } = await admin
+      .from('monitoreo_ajustes')
+      .update({
+        grabacion_activa: false,
+        drive_estado: null,
+        drive_refresh_cifrado: null,
+        drive_acceso_cifrado: null,
+        drive_acceso_vence_at: null,
+        drive_error: null,
+        drive_error_at: null,
+        drive_confirmado_at: null,
+        actualizado_por: acceso.usuario,
+        updated_at: ahora,
+      })
+      .eq('organization_id', acceso.orgId)
+    if (error) throw new Error(error.message)
+    await avisarPuentes(admin, acceso.orgId)
+    // Que Google también se olvide (si falla, el permiso ya no está guardado en ningún lado).
+    if (fila?.drive_refresh_cifrado) {
+      const refresh = await descifrarSecreto(fila.drive_refresh_cifrado).catch(() => null)
+      if (refresh) await googleDrive.revocar(refresh, urlsGoogle())
+    }
+    return { ok: true }
+  } catch (e) {
+    return fallo('desconectar Drive', e, 'No pudimos desconectarlo. Probá de nuevo.')
   }
 }

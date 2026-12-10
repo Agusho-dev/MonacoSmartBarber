@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { Puente } from '../puente.mts'
+import { AlmacenEnPagina } from './almacen.mts'
 import { vincular, type Credencial } from '../panel.mts'
 import { VERSION } from '../version.mts'
 import { aparato, alLlegar, esperarCanal, pedir, type Hola } from './canal.mts'
@@ -33,6 +34,10 @@ export interface EstadoDeTablet {
 }
 
 const DIA_MS = 24 * 3600_000
+
+// Si la página bloquea una conexión (la regla de connect-src de tablet.html), que
+// quede escrito: si no, una subida bloqueada se ve como «sin internet».
+document.addEventListener('securitypolicyviolation', (e) => log(`La página bloqueó una conexión a ${e.blockedURI} (${e.violatedDirective}).`))
 
 /** Lo más que se trabó esta página desde el último latido (ms): si es mucho, la tablet no da abasto. */
 let traba = 0
@@ -93,6 +98,8 @@ function arrancar(): void {
     servidor: location.origin,
     credencial: guardado,
     alLatir: contar,
+    almacen: new AlmacenEnPagina(),
+    topeGrabacion: 3 * 1024 ** 3,
     masDelEquipo: () => ({ app: aparato.app, bateria: aparato.exceptuada ? 'libre' : 'limitada', salud: salud() }),
     alActualizar: async (p) => {
       log(`Hay otra versión (${p.version}): se recarga.`)

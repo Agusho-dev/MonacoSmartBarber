@@ -63,7 +63,7 @@ test('con un paquete perdido se tira ese cuadro y no los demás', () => {
 })
 
 test('lee el tamaño de la imagen y los parámetros del SDP', () => {
-  assert.deepEqual(leerSps(SPS), { perfil: 100, nivel: 22, ancho: 640, alto: 360 })
+  assert.deepEqual(leerSps(SPS), { perfil: 100, nivel: 22, ancho: 640, alto: 360, croma: 1, bitsLuma: 0, bitsCroma: 0 })
   const p = parametrosDelSdp(`${SPS.toString('base64')},${PPS.toString('base64')}`)
   assert.ok(p.sps?.equals(SPS) && p.pps?.equals(PPS))
   assert.deepEqual(parametrosDelSdp(undefined), { sps: null, pps: null })

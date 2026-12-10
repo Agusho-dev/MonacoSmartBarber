@@ -42,7 +42,7 @@ export function HojaLocal({ sucursal, ahora, modelo, alCerrar, alCambiar }: Prop
 
 function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalUi; ahora: number; modelo: Props['modelo']; alCambiar: () => void }) {
   const conexion = useConexion(sucursal.id)
-  const [config, setConfig] = useState<{ puente: PuenteUi | null; camaras: CamaraConfigUi[] } | null>(null)
+  const [config, setConfig] = useState<{ puente: PuenteUi | null; camaras: CamaraConfigUi[]; grabacion: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [agregando, setAgregando] = useState(false)
   const [abierta, setAbierta] = useState<string | null>(null)
@@ -50,7 +50,7 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
   const refrescar = useCallback(async () => {
     const r = await obtenerConfiguracion(sucursal.id).catch(() => null)
     if (r?.ok) {
-      setConfig({ puente: r.puente, camaras: r.camaras })
+      setConfig({ puente: r.puente, camaras: r.camaras, grabacion: r.grabacion })
       setError(null)
     } else setError(r?.ok === false ? r.error : 'No pudimos leer la configuración.')
   }, [sucursal.id])
@@ -146,6 +146,7 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
                       alAbrir={() => setAbierta(abierta === c.id ? null : c.id)}
                       alCambiar={cambio}
                       alPonerPrimera={i > 0 ? () => ponerPrimera(c.id) : null}
+                      conGrabacion={config.grabacion}
                     />
                   ))}
                 </ul>
@@ -167,7 +168,7 @@ function Contenido({ sucursal, ahora, modelo, alCambiar }: { sucursal: SucursalU
             </section>
 
             <p className="text-[13px] leading-relaxed text-pretty text-muted-foreground">
-              Donde hay cámaras, la ley pide un cartel a la vista que avise.{' '}
+              Donde hay cámaras, la ley pide un cartel a la vista que avise{config.grabacion ? ' y que diga que se graba y por cuánto tiempo se guarda' : ''}.{' '}
               <a href="https://www.argentina.gob.ar/aaip/datospersonales/responsables/videovigilancia" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-foreground underline underline-offset-4">
                 El modelo oficial <ExternalLink className="size-3" aria-hidden />
               </a>

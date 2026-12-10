@@ -315,7 +315,8 @@ El detalle está en `../.claude/rules/juego.md`. Lo mínimo: `/juego` es públic
 ### Monitoreo: las cámaras de cada sucursal (2/dic/2026, migración 242)
 
 El detalle está en `../.claude/rules/monitoreo.md` y el programa del local en `puente/README.md`. Lo mínimo:
-- Las MC210 sólo entregan video adentro del wifi del local. En una compu de cada sucursal corre el **puente** (`puente/`, proyecto de Node aparte que no entra en el build), que las lee y manda el video directo al navegador por WebRTC. El video no pasa por Vercel ni por Supabase y no se graba; por Realtime viajan sólo las señales y las fotos sueltas (la primera imagen y el respaldo).
+- Las MC210 sólo entregan video adentro del wifi del local. En una compu de cada sucursal corre el **puente** (`puente/`, proyecto de Node aparte que no entra en el build), que las lee y manda el video directo al navegador por WebRTC. El video no pasa por Vercel ni por Supabase; por Realtime viajan sólo las señales y las fotos sueltas (la primera imagen y el respaldo).
+- **Grabación en Google Drive** (10/dic/2026, mig 244): con un Drive conectado (⚙ → «Grabación en Google Drive»), el puente graba la imagen liviana de cada cámara en archivos de 15 min y los sube directo a Drive; el panel sólo abre cada subida (`/api/monitoreo/puente/grabacion`) y el cron `/api/cron/monitoreo-grabaciones` (244b) borra lo vencido. Código en `puente/src/{grabador,mp4,almacen}.mts`, `src/lib/monitoreo/{grabacion,grabaciones}.ts` y `src/lib/monitoreo/drive/*`. Necesita `GOOGLE_DRIVE_CLIENT_ID`/`_SECRET` en Vercel; el detalle y las trampas (CSP de la tablet, CORS de la sesión, «En producción» en Google) en `../.claude/rules/monitoreo.md`.
 - Cada local lo conecta una tablet Android (la de la entrada, con la app «Cámaras Monaco») o una compu. Las dos corren `puente/src`.
 - Servidor en `src/lib/monitoreo/*`, conexión del navegador en `src/lib/monitoreo/visor/*`, acciones en `src/lib/actions/monitoreo.ts`, rutas en `src/app/api/monitoreo/*`. `/puente/<código>` es el instalador para una compu (curl o PowerShell) y la página para instalar la app en una tablet (navegador). La única puerta es `accesoMonitoreo()`.
 - Cambiar `puente/src` exige `npm run armar` en `puente/` y commitear todo lo que genera (`public/puente/*` y `src/lib/monitoreo/programa.json`). Con el deploy, los puentes se actualizan solos. La app de Android (`puente/android`) sólo se vuelve a armar si cambia su Java.
@@ -354,7 +355,7 @@ Los crons se disparan desde **pg_cron en Supabase** (ver migración 087) haciend
 
 ## SQL Migrations
 
-Located in `supabase/migrations/`, numbered sequentially (through `242` at dic/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
+Located in `supabase/migrations/`, numbered sequentially (through `244` at dic/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
 
 ## Environment Variables
 
@@ -364,3 +365,5 @@ Required in `.env`:
 - `SUPABASE_SERVICE_ROLE_KEY` — server-side only, bypasses RLS
 
 Opcionales de Tex y la conciliación: `ANTHROPIC_API_KEY` (clave de plataforma si la org no cargó la suya), `MP_CONCILIACION_CLIENT_ID`, `MP_CONCILIACION_CLIENT_SECRET` y `MP_CONCILIACION_REDIRECT_URI` (la app de OAuth de Mercado Pago de la conciliación, separada de la de señas).
+
+Opcionales de la grabación de las cámaras: `GOOGLE_DRIVE_CLIENT_ID` y `GOOGLE_DRIVE_CLIENT_SECRET` (el ID de cliente OAuth «Aplicación web» de Google, con la redirección `<dominio>/api/monitoreo/drive/vuelta`) y `GOOGLE_DRIVE_REDIRECT_URI` si el dominio no es el de producción. En desarrollo, `GOOGLE_DRIVE_URL_PRUEBAS` apunta a un Drive de mentira (`puente/pruebas/drive-simulado.mts`); en producción se ignora.

@@ -39,9 +39,11 @@ interface Props {
   alCambiar: () => void
   /** Null si ya es la primera. */
   alPonerPrimera: (() => Promise<void>) | null
+  /** Hay un Drive conectado: se puede elegir si esta cámara se graba. */
+  conGrabacion: boolean
 }
 
-export function FilaCamara({ camara, sucursal, ahora, abierta, alAbrir, alCambiar, alPonerPrimera }: Props) {
+export function FilaCamara({ camara, sucursal, ahora, abierta, alAbrir, alCambiar, alPonerPrimera, conGrabacion }: Props) {
   const conexion = useConexion(sucursal.id)
   const estado = useEstadoBaldosa(camara, sucursal, ahora)
   const texto = estado.tipo === 'falla' ? estado.que : estado.tipo === 'bien' || estado.tipo === 'fotos' ? 'En vivo' : 'Conectando…'
@@ -60,14 +62,26 @@ export function FilaCamara({ camara, sucursal, ahora, abierta, alAbrir, alCambia
       {abierta && (
         <div className="flex flex-col gap-5 border-t p-4">
           {estado.tipo === 'falla' && <p className="text-[13px] leading-relaxed text-pretty">{estado.hacer}</p>}
-          <Edicion key={camara.id} camara={camara} alCambiar={alCambiar} cuentaPrimero={estado.tipo === 'falla' && estado.motivo === 'credenciales'} alPonerPrimera={alPonerPrimera} />
+          <Edicion key={camara.id} camara={camara} alCambiar={alCambiar} cuentaPrimero={estado.tipo === 'falla' && estado.motivo === 'credenciales'} alPonerPrimera={alPonerPrimera} conGrabacion={conGrabacion} />
         </div>
       )}
     </li>
   )
 }
 
-function Edicion({ camara, alCambiar, cuentaPrimero: alAbrir, alPonerPrimera }: { camara: CamaraConfigUi; alCambiar: () => void; cuentaPrimero: boolean; alPonerPrimera: Props['alPonerPrimera'] }) {
+function Edicion({
+  camara,
+  alCambiar,
+  cuentaPrimero: alAbrir,
+  alPonerPrimera,
+  conGrabacion,
+}: {
+  camara: CamaraConfigUi
+  alCambiar: () => void
+  cuentaPrimero: boolean
+  alPonerPrimera: Props['alPonerPrimera']
+  conGrabacion: boolean
+}) {
   // Se decide al abrir: los campos no se mueven mientras alguien escribe.
   const [cuentaPrimero] = useState(alAbrir)
   const [nombre, setNombre] = useState(camara.nombre)
@@ -150,7 +164,8 @@ function Edicion({ camara, alCambiar, cuentaPrimero: alAbrir, alPonerPrimera }: 
       </form>
 
       <div className="flex flex-col gap-3">
-        <Interruptor titulo="Permitir escuchar" detalle="Quien pueda girar la cámara va a poder oír el local. Nunca se graba." puesto={camara.conSonido} alCambiar={(v) => guardar({ conSonido: v })} desactivado={ocupada} />
+        {conGrabacion && <Interruptor titulo="Grabar esta cámara" detalle="Se guarda en Google Drive, sin sonido." puesto={camara.grabar} alCambiar={(v) => guardar({ grabar: v })} desactivado={ocupada} />}
+        <Interruptor titulo="Permitir escuchar" detalle="Quien pueda girar la cámara va a poder oír el local. El sonido nunca se graba." puesto={camara.conSonido} alCambiar={(v) => guardar({ conSonido: v })} desactivado={ocupada} />
         {camara.conGiro && (
           <>
             <Interruptor titulo="Gira al revés de costado" puesto={camara.invertirX} alCambiar={(v) => guardar({ invertirX: v })} desactivado={ocupada} />

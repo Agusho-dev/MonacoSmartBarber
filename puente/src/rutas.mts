@@ -21,6 +21,8 @@ export const archivos = (carpeta: string) => ({
   anterior: join(carpeta, 'puente.anterior.mjs'),
   descartadas: join(carpeta, 'descartadas.json'),
   registro: join(carpeta, 'puente.log'),
+  /** Lo grabado que espera subir a Drive (grabador.mts). */
+  grabaciones: join(carpeta, 'grabaciones'),
 })
 
 /** De a una escritura entera: un corte de luz a mitad de camino no deja un archivo roto. */

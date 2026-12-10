@@ -7,14 +7,16 @@ quien mira, por WebRTC. No hay que abrir puertos en el router: todas las conexio
 del local hacia afuera.
 
 ```
-panel ──latido (HTTPS, una vez por minuto)──► qué cámaras hay, con su cuenta
+panel ──latido (HTTPS, una vez por minuto)──► qué cámaras hay, con su cuenta, y si se graba
 panel ──orden firmada (Supabase Realtime)───► «atendé a esta persona»
 navegador ◄───── video directo (WebRTC) ─────► puente ◄── RTSP / ONVIF ── cámara
+Google Drive ◄── archivos de 15 min (HTTPS) ── puente      (sólo si se conectó un Drive)
 ```
 
-El video no pasa por Vercel ni por Supabase y no se graba en ningún lado. Por Realtime
-viajan las señales y alguna foto suelta: la primera imagen y, si las redes no dejan pasar
-el video, una cada tres segundos.
+El video no pasa por Vercel ni por Supabase. Por Realtime viajan las señales y alguna
+foto suelta: la primera imagen y, si las redes no dejan pasar el video, una cada tres
+segundos. Si la organización conectó un Google Drive, el puente además graba cada cámara
+y la sube directo a Drive (ver «La grabación»).
 
 Hay uno por sucursal y puede ser:
 
@@ -63,6 +65,7 @@ más y de menos a propósito.
 | `camara` · `fuente` | una cámara y cada una de sus dos calidades (`/stream2` liviana, `/stream1` 2K) |
 | `rtsp` · `h264` | el cliente RTSP y los cuadros H.264 |
 | `onvif` · `giro` · `buscador` | preguntarle cosas a una cámara, girarla, encontrarla en la red |
+| `grabador` · `mp4` · `almacen` | la grabación: cortar cada cámara en archivos, armar el MP4, guardarlo hasta que suba a Drive |
 
 ## La tablet
 
@@ -95,6 +98,29 @@ app «Cámaras Monaco» (android/, 33 KB, casi nunca cambia)
   no venga de Play Store, quien la firma tiene que estar verificado. Antes de eso hay que
   registrar `com.monacosmartbarber.camaras` con esta firma en la Play Console que ya existe
   (developer.android.com/developer-verification). Hoy se instala con los avisos de siempre.
+
+## La grabación
+
+Si el panel lo dice en el latido (`grabacion.activa`), `grabador.mts` graba la imagen
+LIVIANA de cada cámara (la que ya está conectada siempre: no le pide nada más a la cámara)
+en archivos de 15 minutos alineados con el reloj (14.00, 14.15…), sin sonido. Cada archivo
+espera en el aparato hasta subir: en una compu en `<carpeta>/grabaciones` (hasta 20 GB),
+en la tablet en IndexedDB (hasta 3 GB). Al subir, le pide al panel una «subida» de Drive
+(una dirección que sirve sólo para ese archivo) y le manda los bytes directo a Google. Si
+se corta internet, espera y retoma donde quedó; si se llena el lugar, tira lo más viejo.
+
+- El MP4 lo arma `mp4.mts` con el índice ADELANTE: se ve mientras baja. Los cuadros se
+  guardan sólo agregando al final, cada 2 s: un corte de luz pierde a lo sumo eso.
+- La página de la tablet tiene CSP: `connect-src` de `tablet.html` tiene que dejar
+  `https://www.googleapis.com`, o el navegador corta la subida (y parece falta de internet).
+- Cómo va cada local: `monitoreo_puentes.grabacion` (lo cuenta el latido: qué graba, cuántos
+  archivos esperan, el último error) y la hoja «Grabación en Google Drive» de Monitoreo.
+- El detalle (el panel, Google, el cron que borra lo vencido) está en
+  `.claude/rules/monitoreo.md`.
+
+Para probarla sin Google: `node pruebas/grabacion-e2e.mts --modo tablet` (o `--modo compu`)
+corre una cámara simulada, el puente y un panel y un Drive de mentira; en la tablet recarga
+la página a mitad de un archivo. Usa lo publicado: antes, `npm run armar`.
 
 ## Probar sin cámaras
 
@@ -154,8 +180,8 @@ subida del local no alcanza).
 | Mac | `~/Library/Application Support/MonacoPuente` | LaunchAgent `com.monaco.puente` |
 | Linux | `/opt/monaco-puente` | servicio `monaco-puente` |
 
-Adentro está `puente.log` (dice qué cámara se cortó y por qué), el Node portátil y
-`config.json` con el secreto de ese puente. En Windows, como administrador:
+Adentro está `puente.log` (dice qué cámara se cortó y por qué), el Node portátil,
+`config.json` con el secreto de ese puente y `grabaciones/` con lo grabado que espera subir. En Windows, como administrador:
 
 ```powershell
 cd C:\ProgramData\MonacoPuente

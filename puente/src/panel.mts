@@ -8,6 +8,7 @@
 import os from 'node:os'
 import type { ConfigCamara, ResumenCamara } from './camara.mts'
 import { VERSION } from './version.mts'
+import type { EstadoGrabacionPuente, PedidoGrabacion, RespuestaGrabacion } from '../../src/lib/monitoreo/grabacion.ts'
 
 export interface Credencial { id: string; secreto: string }
 
@@ -35,6 +36,8 @@ export interface RespuestaLatido {
   /** El programa que está publicado ahora. */
   programa: { version: string; sha256: string; ruta: string }
   proximoMs: number
+  /** Si hay que grabar (mig 244). Un panel viejo no lo manda: no se graba. */
+  grabacion?: unknown
 }
 
 export class ErrorPanel extends Error {
@@ -92,9 +95,14 @@ export function vincular(servidor: string, codigo: string): Promise<RespuestaVin
 export function latir(
   servidor: string,
   c: Credencial,
-  { mas, ...cuerpo }: { mas?: Record<string, string>; rev: string | null; camaras: ResumenCamara[]; arranco: number; vistos: number },
+  { mas, ...cuerpo }: { mas?: Record<string, string>; rev: string | null; camaras: ResumenCamara[]; arranco: number; vistos: number; grabacion?: EstadoGrabacionPuente },
 ): Promise<RespuestaLatido> {
   return pegar(`${servidor}/api/monitoreo/puente/latido`, { ...cuerpo, version: VERSION, equipo: { ...datosDelEquipo(), ...mas } }, `${c.id}.${c.secreto}`)
+}
+
+/** La grabación: abrir la subida de un archivo en Drive, o avisar que terminó (grabador.mts). */
+export function pedirGrabacion(servidor: string, c: Credencial, pedido: PedidoGrabacion): Promise<RespuestaGrabacion> {
+  return pegar(`${servidor}/api/monitoreo/puente/grabacion`, pedido, `${c.id}.${c.secreto}`)
 }
 
 export async function bajarPrograma(servidor: string, ruta: string): Promise<Buffer> {

@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util'
 import { buscarEnElLocal } from './buscador.mts'
 import { desinstalar, instalar } from './instalar.mts'
 import { bajarPrograma } from './panel.mts'
+import { AlmacenEnCarpeta } from './almacen.mts'
 import { Puente } from './puente.mts'
 import { log, registrarEn } from './registro.mts'
 import { archivos, carpetaPorDefecto, escribir, leerConfiguracion, leerDescartadas } from './rutas.mts'
@@ -35,6 +36,8 @@ async function trabajar(): Promise<void> {
     servidor: config.servidor,
     credencial: config,
     descartadas: leerDescartadas(carpeta),
+    almacen: new AlmacenEnCarpeta(archivos(carpeta).grabaciones),
+    topeGrabacion: 20 * 1024 ** 3,
     alLatir: () => process.send?.({ t: 'sano' }),
     alActualizar: process.send
       ? async (p) => {

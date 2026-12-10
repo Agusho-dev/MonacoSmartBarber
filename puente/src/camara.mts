@@ -27,6 +27,8 @@ export interface ConfigCamara {
   conSonido: boolean
   invertirX: boolean
   invertirY: boolean
+  /** False = no se graba aunque la grabación esté prendida (mig 244). Un panel viejo no lo manda. */
+  grabar?: boolean
 }
 
 export interface ResumenCamara {

@@ -1,6 +1,7 @@
 // Monitoreo: lo que viaja del servidor a las pantallas. Módulo puro.
 // Acá no va ninguna credencial: ni la clave de una cámara ni el secreto de un puente.
 
+import type { EstadoGrabacionPuente } from './grabacion'
 import type { EstadoVivo, MotivoSinSenal } from './protocolo'
 
 export interface CamaraUi {
@@ -31,6 +32,8 @@ export interface CamaraConfigUi extends CamaraUi {
   firmware: string | null
   invertirX: boolean
   invertirY: boolean
+  /** Se graba en Drive cuando la grabación está prendida (mig 244). */
+  grabar: boolean
   ancho: number
   alto: number
   cps: number
@@ -49,6 +52,8 @@ export interface PuenteUi {
   /** `limitada`: una tablet a la que Android puede cortar para ahorrar batería. */
   equipo: { nombre: string; so: string; ip: string; esTablet: boolean; limitada: boolean }
   alDia: boolean
+  /** Lo que contó de la grabación en su último latido. Null = no graba (o es una versión vieja). */
+  grabacion: EstadoGrabacionPuente | null
 }
 
 export interface SucursalUi {
@@ -84,6 +89,8 @@ export interface DatosMonitoreo {
   permisos: PermisosMonitoreo
   /** Hay un intermediario configurado para las redes que no dejan pasar el video. */
   conIntermediario: boolean
+  /** La grabación en Drive, para quien administra: si está grabando y qué cámaras no se graban. */
+  grabacion: { graba: boolean; sinGrabar: string[]; problemaDrive: string | null } | null
 }
 
 // ── Lo que pasa en cada local según la fila ─────────────────────────────────

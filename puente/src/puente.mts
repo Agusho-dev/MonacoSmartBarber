@@ -10,9 +10,12 @@
 // =============================================================================
 
 import type { RTCIceServer } from 'werift'
+import type { Almacen } from './almacen.mts'
 import { buscarEnElLocal, marcaDe, mudanzas, preguntarA } from './buscador.mts'
 import { Camara, type ConfigCamara } from './camara.mts'
 import { Espectador, type ContratoEspectador, type PermisosDelEspectador } from './espectador.mts'
+import { Grabaciones } from './grabador.mts'
+import { leerOrdenGrabacion } from '../../src/lib/monitoreo/grabacion.ts'
 import { esDireccionDelLocal } from '../../src/lib/monitoreo/direccion.ts'
 import type { Orden, PermisoDeCamara } from '../../src/lib/monitoreo/firma.ts'
 import { buscarCamaras } from './onvif.mts'
@@ -185,6 +188,10 @@ export interface OpcionesPuente {
   descartadas?: ReadonlySet<string>
   /** Cada latido bueno: el supervisor sabe que esta versión sirve. */
   alLatir?: () => void
+  /** Dónde esperan los videos grabados hasta subir a Drive. Sin esto, el puente no graba. */
+  almacen?: Almacen
+  /** Lo más que pueden ocupar los videos que esperan (bytes). */
+  topeGrabacion?: number
 }
 
 /** Cómo está todo, para mostrarlo en el aparato. */
@@ -219,10 +226,22 @@ export class Puente {
   private quien = { organizacion: '', sucursal: '' }
   private bajando = false
   private hayNuevaDesde = 0
+  /** La grabación en Drive (grabador.mts). Null = este puente no graba. */
+  private readonly grabaciones: Grabaciones | null
 
   constructor(op: OpcionesPuente) {
     this.op = op
     this.ronda = setInterval(() => this.rondar(), 10_000)
+    this.grabaciones = op.almacen
+      ? new Grabaciones({
+          almacen: op.almacen,
+          servidor: op.servidor,
+          credencial: op.credencial,
+          ahora: () => this.ahora(),
+          mirando: () => this.mirando,
+          topeBytes: op.topeGrabacion ?? 3 * 1024 ** 3,
+        })
+      : null
   }
 
   get mirando(): number {
@@ -265,6 +284,8 @@ export class Puente {
     this.parado = true
     if (this.reloj) clearTimeout(this.reloj)
     clearInterval(this.ronda)
+    // Primero la grabación: cierra lo que tiene abierto mientras las cámaras siguen.
+    await this.grabaciones?.parar().catch(() => {})
     for (const s of this.sesiones.values()) s.cerrar()
     this.sesiones.clear()
     this.senales?.cerrar()
@@ -303,6 +324,7 @@ export class Puente {
         camaras: [...this.camaras.values()].map((c) => c.resumen()),
         arranco: this.arranco,
         vistos: this.mirando,
+        grabacion: this.grabaciones?.resumen(),
       })
       if (this.parado) return
       const ida = Date.now() - antes
@@ -335,6 +357,8 @@ export class Puente {
   }
 
   private soltarTodo(): void {
+    // Lo que espera subir se queda: si la vuelven a vincular, sube.
+    this.grabaciones?.aplicar(undefined, new Map())
     for (const s of this.sesiones.values()) s.cerrar()
     this.sesiones.clear()
     this.senales?.cerrar()
@@ -353,6 +377,7 @@ export class Puente {
       this.senales = new Senales({ datos: r.realtime, secreto: this.op.credencial.secreto, ahora: this.ahora, alOrden: (o) => this.llegoOrden(o) })
       this.senales.conectar()
     }
+    this.grabaciones?.aplicar(leerOrdenGrabacion(r.grabacion), this.camaras)
     const p = r.programa
     if (VERSION !== 'desarrollo' && p.version !== VERSION && !this.op.descartadas?.has(p.sha256)) {
       if (!this.hayNuevaDesde) {

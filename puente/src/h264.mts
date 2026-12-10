@@ -221,7 +221,16 @@ class LectorDeBits {
   }
 }
 
-export interface DatosSps { perfil: number; nivel: number; ancho: number; alto: number }
+export interface DatosSps {
+  perfil: number
+  nivel: number
+  ancho: number
+  alto: number
+  /** chroma_format_idc (1 = 4:2:0) y las profundidades menos 8: el MP4 las repite para los perfiles High. */
+  croma: number
+  bitsLuma: number
+  bitsCroma: number
+}
 
 export function leerSps(sps: Buffer): DatosSps | null {
   if (sps.length < 5 || (sps[0] & 0x1f) !== NAL_SPS) return null
@@ -237,11 +246,13 @@ export function leerSps(sps: Buffer): DatosSps | null {
   const nivel = r.bits(8)
   r.ue()
   let croma = 1
+  let bitsLuma = 0
+  let bitsCroma = 0
   if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(perfil)) {
     croma = r.ue()
     if (croma === 3) r.bit()
-    r.ue()
-    r.ue()
+    bitsLuma = r.ue()
+    bitsCroma = r.ue()
     r.bit()
     if (r.bit()) {
       for (let i = 0; i < (croma !== 3 ? 8 : 12); i++) {
@@ -282,5 +293,5 @@ export function leerSps(sps: Buffer): DatosSps | null {
     alto -= (arr + aba) * uy
   }
   if (ancho < 16 || alto < 16 || ancho > 8192 || alto > 8192) return null
-  return { perfil, nivel, ancho, alto }
+  return { perfil, nivel, ancho, alto, croma, bitsLuma, bitsCroma }
 }
