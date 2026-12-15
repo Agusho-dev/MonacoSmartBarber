@@ -39,7 +39,7 @@ import { auditAssistant } from '@/lib/asistente/context'
 import type { TexEquipoSucursal } from './barberos'
 import { crearClienteTex } from './cliente'
 import { puedeConfigurarTex, type TexConfigOrg } from './contexto'
-import type { TexErrorRespuesta, TexUIMessage, TexUso } from './contrato'
+import { modeloTex, type TexErrorRespuesta, type TexUIMessage, type TexUso } from './contrato'
 import { sumarUsos } from './costo'
 import { definicionesParaClaude, herramientasDisponibles } from './herramientas'
 import type { TexContexto } from './herramientas/tipos'
@@ -107,6 +107,9 @@ export async function correrTurnoTex(e: EntradaTurnoTex): Promise<void> {
 
   try {
     const cliente = crearClienteTex(e.clave)
+    // La familia que eligió la org, en su última versión. Todo el turno corre con éste;
+    // el título, con Haiku (titulo.ts).
+    const modelo = modeloTex(e.config.modelo)
     const herramientas = herramientasDisponibles(e.ctx)
     const definiciones = definicionesParaClaude(herramientas)
     const system = armarSystemTex({
@@ -115,6 +118,7 @@ export async function correrTurnoTex(e: EntradaTurnoTex): Promise<void> {
       instrucciones: e.config.instrucciones,
       herramientas: herramientas.map((h) => h.nombre),
       equipo: e.equipo ?? null,
+      textoEntreHerramientasOculto: modelo.textoEntreHerramientasOculto,
     })
     // El título corre en paralelo: depende sólo del primer mensaje.
     const promesaTitulo = e.debeTitular ? generarTituloTex(cliente, e.textoUsuario, e.signal) : null
@@ -125,6 +129,7 @@ export async function correrTurnoTex(e: EntradaTurnoTex): Promise<void> {
       system,
       herramientas,
       definiciones,
+      modelo,
       esfuerzo: e.config.esfuerzo,
       mensajes: e.mensajes,
       ctx: e.ctx,
@@ -139,7 +144,8 @@ export async function correrTurnoTex(e: EntradaTurnoTex): Promise<void> {
     const terminadoEn = new Date().toISOString()
     armador.cerrar(r.motivo === 'interrumpido' ? TEXTO_CANCELADO : 'No se completó.')
 
-    let uso = r.uso
+    // Con el id exacto del modelo: la última versión de una familia cambia con el tiempo.
+    let uso: TexUso = { ...r.uso, modelo: modelo.api }
     let titulo: string | null = null
     if (promesaTitulo && !r.error) {
       const t = await promesaTitulo

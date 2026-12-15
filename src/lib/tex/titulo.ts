@@ -8,12 +8,16 @@
 // 60 tokens y 6 segundos. Si falla o tarda, quedan las primeras palabras del
 // mensaje: el historial nunca se queda sin título por esto.
 //
+// SIEMPRE Haiku (`TEX_MODELO_RAPIDO`), aunque la organización haya elegido Sonnet
+// u Opus para Tex: son 3 a 6 palabras, y `thinking: disabled` es un 400 en
+// Opus 5.5 y Sonnet 5.5. Su costo se suma con la tarifa de Haiku.
+//
 // `tituloProvisorio` es el que se guarda al crear la conversación, antes de
 // que exista el bueno.
 // =============================================================================
 
 import type Anthropic from '@anthropic-ai/sdk'
-import { TEX_MODELO, type TexUso } from './contrato'
+import { TEX_MODELO_RAPIDO, modeloTex, type TexUso } from './contrato'
 import { sumarPedido, usoVacio } from './costo'
 
 const MAX_TITULO = 80
@@ -61,11 +65,12 @@ export async function generarTituloTex(
 ): Promise<{ titulo: string; uso: TexUso | null }> {
   const respaldo = tituloDeRespaldo(texto)
   if (signal.aborted) return { titulo: respaldo, uso: null }
+  const modelo = modeloTex(TEX_MODELO_RAPIDO)
   try {
     // `satisfies`: `create` tiene sobrecargas y esto asegura que no viaje
     // `temperature`, `top_p` ni `top_k` (400 con anthropic-version 2026-10-21).
     const params = {
-      model: TEX_MODELO,
+      model: modelo.api,
       max_tokens: 60,
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
@@ -80,9 +85,9 @@ export async function generarTituloTex(
     } satisfies Anthropic.MessageCreateParamsNonStreaming
     const r = await cliente.messages.create(params, { signal, timeout: 6_000, maxRetries: 0 })
     const crudo = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ')
-    // Tokens y costo de este pedido (con su tarifa: el del título nunca pasa los 100K).
+    // Tokens y costo de este pedido (con la tarifa de Haiku: el del título nunca pasa los 100K).
     const uso: TexUso = usoVacio()
-    sumarPedido(uso, r.usage)
+    sumarPedido(uso, r.usage, modelo)
     return { titulo: limpiarTitulo(crudo) ?? respaldo, uso }
   } catch {
     // Sin log del error: puede traer el request entero, y un título que falla no es noticia.

@@ -2,9 +2,11 @@ import 'server-only'
 
 // =============================================================================
 // src/lib/tex/motor.ts
-// El loop de Tex: Claude Haiku 5.5 con el SDK oficial, a mano y en streaming,
-// traducido al protocolo de UI-message-stream del AI SDK 5 para que el browser
-// siga usando `useChat`.
+// El loop de Tex: Claude con el SDK oficial, a mano y en streaming, traducido
+// al protocolo de UI-message-stream del AI SDK 5 para que el browser siga
+// usando `useChat`. El modelo es el que eligió la organización (Haiku, Sonnet u
+// Opus, siempre la última versión: `TEX_MODELOS` en contrato.ts) y llega en
+// `EntradaMotor.modelo`; el turno entero corre con el mismo.
 //
 // UN PASO = UNA LLAMADA A LA API. Se streamea, se mira el `stop_reason` y:
 //   tool_use     → se validan los inputs con zod, se ejecutan TODAS las
@@ -13,18 +15,22 @@ import 'server-only'
 //   end_turn     → listo.
 //   max_tokens   → no se ejecuta nada (el input pudo quedar truncado y aun así
 //                  parsear "bien"), aviso `limite_respuesta`.
-//   refusal      → no se ejecuta nada, aviso `rechazo` (Haiku 5.5 no tiene
-//                  fallback del lado del servidor: no se manda `fallbacks`).
+//   refusal      → no se ejecuta nada, aviso `rechazo`. No se manda
+//                  `fallbacks`: Haiku 5.5 no tiene fallback del lado del
+//                  servidor, y en Sonnet 5.5 y Opus 5.5 es beta: pide el
+//                  endpoint beta y guardar los bloques `fallback` en el
+//                  historial, en su lugar exacto.
 //   pause_turn   → se continúa (sólo pasa con herramientas de servidor).
 // Máximo 10 pasos con herramientas por turno.
 //
-// SIEMPRE HAY RESPUESTA. Si el décimo paso todavía pidió herramientas, después
-// de correrlas se hace UNA llamada más con `tool_choice: {type: 'none'}` y un
-// mensaje de sistema a mitad de conversación ("llegaste al máximo de consultas:
-// respondé con lo que tenés"). Esa llamada stremea texto como cualquier otra.
-// El aviso `pasos` queda sólo si también falla. `none` es válido con el
-// pensamiento adaptativo de Haiku 5.5 y no lo saltea (con `any`/`tool` la
-// respuesta arranca sin pensar), y
+// SIEMPRE HAY RESPUESTA. Si el décimo paso todavía pidió herramientas (o el
+// turno ya pasó `TIEMPO_MAX_TURNO_MS`), después de correrlas se hace UNA
+// llamada más con `tool_choice: {type: 'none'}` y un mensaje de sistema a mitad
+// de conversación ("llegaste al máximo de consultas: respondé con lo que
+// tenés"). Esa llamada stremea texto como cualquier otra. El aviso `pasos`
+// queda sólo si también falla. `none` es válido con el pensamiento adaptativo
+// en los tres modelos y no lo saltea (`any`/`tool` son un 400 en Opus 5.5 y
+// Sonnet 5.5, y en Haiku 5.5 hacen que la respuesta arranque sin pensar), y
 // `tool_choice` está fuera del prefijo que compara el pensamiento preservado:
 // cambiarlo en esa llamada no invalida los bloques `thinking` del turno. Las
 // `tools` viajan IGUALES (sacarlas sí los invalidaría).
@@ -40,13 +46,18 @@ import 'server-only'
 // PARÁMETROS QUE NO PUEDEN VIAJAR: `temperature`, `top_p` y `top_k` son un 400
 // con `anthropic-version: 2026-10-21` (lo manda el SDK 1.1.0). `stream()` es
 // genérico y NO marca campos de más, por eso los params van con `satisfies`.
-// `budget_tokens` también es un 400: el pensamiento es adaptativo (default de
-// Haiku 5.5) y el `effort` sale de la configuración de la org.
+// `budget_tokens` también es un 400: el pensamiento es adaptativo (el default
+// de los tres modelos) y el `effort` sale de la configuración de la org, que se
+// manda siempre (el default cambia de un modelo a otro).
 //
 // PENSAMIENTO: el assistant vuelve TAL CUAL dentro del turno (con sus bloques
 // thinking y su firma); lo que se guarda va sin ellos (`historial-puro.ts`).
-// No se manda `reasoning-*` al browser: con `display` en 'omitted' (default de
-// Haiku 5.5) los bloques llegan vacíos.
+// Por eso cambiar de modelo entre turnos no rompe una conversación: lo guardado
+// no tiene pensamiento de ningún modelo. No se manda `reasoning-*` al browser:
+// con `display` en 'omitted' (el default de los tres) los bloques llegan
+// vacíos. En Opus 5.5 y Sonnet 5.5 lo que el modelo escribe antes de llamar a
+// una herramienta también llega así, como pensamiento vacío: no se ve
+// (`textoEntreHerramientasOculto`, y el prompt lo sabe).
 //
 // DESCONEXIÓN: `createUIMessageStream` no se entera solo de que el browser se
 // fue (gotcha 6 del relevamiento). La señal del request llega al SDK y a cada
@@ -72,12 +83,12 @@ import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import type { FinishReason } from 'ai'
 import {
-  TEX_MODELO,
   esHerramientaVisible,
   metaHerramienta,
   type TexCodigoAviso,
   type TexErrorRespuesta,
   type TexEsfuerzo,
+  type TexModeloInfo,
   type TexSalidaUI,
   type TexUso,
 } from './contrato'
@@ -87,6 +98,16 @@ import type { TexChunk } from './partes'
 import type { TexContexto, TexHerramienta, TexResultado, TexResultadoDelTurno } from './herramientas/tipos'
 
 export const MAX_PASOS = 10
+
+/**
+ * Pasado este tiempo, el turno no empieza otro paso con herramientas: responde
+ * con lo que ya trajo (la misma llamada final que al agotar los pasos). La ruta
+ * vive 300 s (`maxDuration`, el tope del plan de Vercel) y, si la cortan, el
+ * turno no se guarda. Con Haiku un turno tarda 9 s (p50) y 35 s como máximo
+ * (dic/2026); Sonnet y Opus son varias veces más lentos. Quedan ~100 s para la
+ * llamada final y el guardado.
+ */
+export const TIEMPO_MAX_TURNO_MS = 200_000
 
 /**
  * El mensaje de sistema de la llamada final (sin herramientas). Va a mitad de
@@ -120,6 +141,8 @@ export interface EntradaMotor {
   /** En el MISMO orden que `definiciones`. */
   herramientas: TexHerramienta[]
   definiciones: Anthropic.Tool[]
+  /** El modelo del turno (la familia que eligió la org, en su última versión). */
+  modelo: TexModeloInfo
   esfuerzo: TexEsfuerzo
   /** Historial + mensaje del usuario + system del turno (último). */
   mensajes: Anthropic.MessageParam[]
@@ -130,6 +153,10 @@ export interface EntradaMotor {
   puedeConfigurar: boolean
   auditar?: (evento: EventoAuditoria) => void
   maxPasos?: number
+  /** Para las pruebas; por defecto `TIEMPO_MAX_TURNO_MS`. */
+  tiempoMaxMs?: number
+  /** Para las pruebas; por defecto `Date.now`. */
+  ahora?: () => number
 }
 
 export interface AvisoTurno {
@@ -174,7 +201,11 @@ export const AVISOS = {
  * status, con el tipo sólo en `type` (p. ej. un `overloaded_error` o un
  * `rate_limit_error` después de los primeros tokens).
  */
-export function traducirErrorAnthropic(err: unknown, puedeConfigurar: boolean): TexErrorRespuesta {
+export function traducirErrorAnthropic(
+  err: unknown,
+  puedeConfigurar: boolean,
+  modelo: Pick<TexModeloInfo, 'etiqueta'>,
+): TexErrorRespuesta {
   const avisaleAlDueno = 'Tex no está disponible ahora. Avisale al dueño.'
   if (err instanceof Anthropic.APIConnectionError) {
     return { codigo: 'error', mensaje: 'No pudimos comunicarnos con Claude. Probá de nuevo.' }
@@ -193,7 +224,9 @@ export function traducirErrorAnthropic(err: unknown, puedeConfigurar: boolean): 
   ) {
     return {
       codigo: 'clave_invalida',
-      mensaje: puedeConfigurar ? 'Esa clave de Anthropic no tiene acceso a Claude Haiku 5.5. Revisala en Configurar Tex.' : avisaleAlDueno,
+      mensaje: puedeConfigurar
+        ? `Esa clave de Anthropic no tiene acceso a ${modelo.etiqueta}. Revisala, o elegí otro modelo, en Configurar Tex.`
+        : avisaleAlDueno,
     }
   }
   if (err instanceof Anthropic.RateLimitError || err.type === 'rate_limit_error') {
@@ -259,6 +292,9 @@ function finishReasonDe(stop: Anthropic.StopReason | null): FinishReason {
 
 export async function correrMotor(e: EntradaMotor): Promise<ResultadoMotor> {
   const maxPasos = e.maxPasos ?? MAX_PASOS
+  const ahora = e.ahora ?? Date.now
+  const inicioTurno = ahora()
+  const tiempoMax = e.tiempoMaxMs ?? TIEMPO_MAX_TURNO_MS
   const mensajes = [...e.mensajes]
   const turno: Anthropic.MessageParam[] = []
   // Tokens y costo, pedido a pedido (cada pedido con su tarifa: src/lib/tex/costo.ts).
@@ -288,15 +324,20 @@ export async function correrMotor(e: EntradaMotor): Promise<ResultadoMotor> {
   }
 
   /**
-   * Se agotaron los pasos con herramientas: UNA llamada más, sin herramientas
-   * (`tool_choice: none`), para que el modelo responda con lo que ya trajo. El
-   * aviso `pasos` queda sólo si esa llamada también falla o no escribe nada.
+   * Se agotaron los pasos con herramientas (o el tiempo del turno): UNA llamada
+   * más, sin herramientas (`tool_choice: none`), para que el modelo responda con
+   * lo que ya trajo. El aviso `pasos` queda sólo si esa llamada también falla o
+   * no escribe nada.
    */
-  const cerrarConRespuesta = async (pasoFinal: number): Promise<ResultadoMotor> => {
+  const cerrarConRespuesta = async (pasoFinal: number, causa: 'pasos' | 'tiempo'): Promise<ResultadoMotor> => {
     const avisoPasos = { aviso: { codigo: 'pasos' as const, texto: AVISOS.pasos } }
     // El mensaje de sistema sólo puede ir después de un user (los tool_result del último paso).
     if (mensajes[mensajes.length - 1]?.role !== 'user') return terminar('pasos', 'tool-calls', avisoPasos)
-    console.warn(`[tex] el turno llegó a ${maxPasos} pasos: respuesta final sin herramientas`)
+    console.warn(
+      causa === 'pasos'
+        ? `[tex] el turno llegó a ${maxPasos} pasos: respuesta final sin herramientas (${e.modelo.api})`
+        : `[tex] el turno pasó ${Math.round((ahora() - inicioTurno) / 1000)} s en el paso ${pasoFinal - 1}: respuesta final sin herramientas (${e.modelo.api})`,
+    )
     // El aviso NO entra al turno guardado: es una instrucción de esta llamada, no de la conversación.
     const conAviso: Anthropic.MessageParam[] = [...mensajes, { role: 'system', content: MENSAJE_ULTIMO_PASO }]
     let intento = 0
@@ -423,10 +464,15 @@ export async function correrMotor(e: EntradaMotor): Promise<ResultadoMotor> {
       if (paso === maxPasos) {
         // Las herramientas de este último paso SÍ corrieron: el modelo las cuenta en una
         // llamada final sin herramientas, en vez de cortar el turno sin respuesta.
-        return await cerrarConRespuesta(paso + 1)
+        return await cerrarConRespuesta(paso + 1, 'pasos')
+      }
+      if (ahora() - inicioTurno > tiempoMax) {
+        // Otro paso con herramientas podía pasarse del tope de la ruta, que corta el turno
+        // sin guardarlo. Se responde con lo que ya hay.
+        return await cerrarConRespuesta(paso + 1, 'tiempo')
       }
     }
-    return await cerrarConRespuesta(maxPasos + 1)
+    return await cerrarConRespuesta(maxPasos + 1, 'pasos')
   } catch (err) {
     // Lo inesperado: el turno termina como error con lo que ya tenía (`mensajesParaPersistir`
     // cierra los tool_use que hayan quedado abiertos), y el orquestador lo guarda con el uso.
@@ -474,7 +520,7 @@ async function correrPaso(
   // (con `any`/`tool` el pensamiento se saltea; `none` no lo toca).
   const sinHerramientas = opciones.sinHerramientas === true && e.definiciones.length > 0
   const params = {
-    model: TEX_MODELO,
+    model: e.modelo.api,
     max_tokens: MAX_TOKENS,
     thinking: { type: 'adaptive' },
     output_config: { effort: e.esfuerzo },
@@ -538,14 +584,14 @@ async function correrPaso(
       }
     }
     const final = await stream.finalMessage()
-    // Tokens y costo de ESTE pedido, con su tarifa (más de 100K de prompt = 5×).
-    sumarPedido(uso, final.usage)
+    // Tokens y costo de ESTE pedido, con la tarifa de su modelo (en Haiku, más de 100K de prompt = 5×).
+    sumarPedido(uso, final.usage, e.modelo)
     cerrarTextos()
     return { tipo: 'ok', final, herramientasEmpezadas }
   } catch (err) {
     cerrarTextos()
     // Lo consumido hasta el corte también se paga: el snapshot trae el uso del message_start/delta.
-    sumarPedido(uso, usoParcial())
+    sumarPedido(uso, usoParcial(), e.modelo)
     const textoParcial = [...textos.values()]
     if (e.signal.aborted || err instanceof Anthropic.APIUserAbortError) {
       cancelarEmpezadas(TEXTO_CANCELADO)
@@ -556,7 +602,7 @@ async function correrPaso(
       console.error('[tex] la API de Anthropic falló:', resumirError(err))
       cancelarEmpezadas('No se pudo completar.')
       e.escribir({ type: 'finish-step' })
-      return { tipo: 'fatal', error: traducirErrorAnthropic(err, e.puedeConfigurar), textoParcial }
+      return { tipo: 'fatal', error: traducirErrorAnthropic(err, e.puedeConfigurar, e.modelo), textoParcial }
     }
     if (err instanceof Anthropic.AnthropicError) {
       // Con eager_input_streaming, un JSON de herramienta imposible de parsear llega acá (no

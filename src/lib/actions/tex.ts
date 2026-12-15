@@ -21,15 +21,18 @@ import { cifrarSecreto } from '@/lib/crypto/secretos'
 import { rateLimit } from '@/lib/rate-limit'
 import { createAdminClient } from '@/lib/supabase/server'
 import { isValidUUID } from '@/lib/validation'
-import { origenClaveTex, probarClaveAnthropic } from '@/lib/tex/cliente'
+import { origenClaveTex, probarClaveAnthropic, resolverClaveTex } from '@/lib/tex/cliente'
 import { obtenerContextoTexConConfig, puedeConfigurarTex, puedeUsarTex, type TexConfigOrg } from '@/lib/tex/contexto'
 import {
   TEX_DOMINIOS,
   TEX_MAX_INSTRUCCIONES,
   TEX_MAX_PERSONA,
+  modeloTex,
   type TexConfigVista,
   type TexConversacion,
   type TexEsfuerzo,
+  type TexModelo,
+  type TexModeloInfo,
   type TexPulso,
   type TexUIMessage,
 } from '@/lib/tex/contrato'
@@ -405,6 +408,7 @@ export async function obtenerConfigTex(): Promise<
   const vista: TexConfigVista = {
     tieneClave: origen.value != null,
     origenClave: origen.value,
+    modelo: config.modelo,
     esfuerzo: config.esfuerzo,
     persona: config.persona,
     instrucciones: config.instrucciones,
@@ -423,6 +427,7 @@ const DOMINIOS_VALIDOS = new Set(TEX_DOMINIOS.map((d) => d.id))
 
 const EsquemaConfigTex = z
   .object({
+    modelo: z.enum(['haiku', 'sonnet', 'opus']).optional(),
     esfuerzo: z.enum(['low', 'medium', 'high']).optional(),
     // Los mismos topes que el campo de Configurar Tex (contrato.ts).
     persona: z.string().max(TEX_MAX_PERSONA, `La personalidad puede tener hasta ${cantidad(TEX_MAX_PERSONA)} caracteres.`).nullable().optional(),
@@ -451,7 +456,29 @@ async function paraConfigurar(): Promise<{ ok: true; ctx: TexContexto; config: T
   return { ok: true, ctx: r.ctx, config: r.config }
 }
 
+/**
+ * ¿La clave de la org puede usar `modelo`? Devuelve el error a mostrar o null. Sin clave,
+ * o si no se pudo preguntar (la red, Anthropic caído), null: se guarda la elección, y si
+ * después falla, el motor lo dice con su propio error.
+ */
+async function claveSinAccesoAlModelo(orgId: string, modelo: TexModeloInfo): Promise<string | null> {
+  let clave: Awaited<ReturnType<typeof resolverClaveTex>>
+  try {
+    clave = await resolverClaveTex(orgId)
+  } catch (err) {
+    console.error('[tex] leyendo la clave para validar el modelo:', err instanceof Error ? err.message : String(err))
+    return null
+  }
+  if (!clave) return null
+  const prueba = await probarClaveAnthropic(clave.clave, modelo)
+  if (prueba.ok || prueba.motivo === 'no_se_pudo') return null
+  return prueba.motivo === 'sin_acceso'
+    ? `La clave de Anthropic de Tex no tiene acceso a ${modelo.etiqueta}. Tex sigue con el modelo de antes.`
+    : 'Anthropic rechazó la clave de Tex. Cargá una nueva antes de cambiar de modelo.'
+}
+
 export async function guardarConfigTex(input: {
+  modelo?: TexModelo
   esfuerzo?: TexEsfuerzo
   persona?: string | null
   instrucciones?: string | null
@@ -472,7 +499,14 @@ export async function guardarConfigTex(input: {
     return { ok: false, error: 'Sólo el dueño o un admin pueden cambiar el Modo Pro.' }
   }
 
+  // Antes de pasar a otro modelo, que la clave lo pueda usar (un GET que no gasta tokens).
+  if (datos.modelo !== undefined && datos.modelo !== g.config.modelo) {
+    const error = await claveSinAccesoAlModelo(g.ctx.orgId, modeloTex(datos.modelo))
+    if (error) return { ok: false, error }
+  }
+
   const payload: Record<string, unknown> = { organization_id: g.ctx.orgId, updated_at: new Date().toISOString() }
+  if (datos.modelo !== undefined) payload.assistant_model_family = datos.modelo
   if (datos.esfuerzo !== undefined) payload.assistant_effort = datos.esfuerzo
   if (datos.persona !== undefined) payload.assistant_persona = datos.persona?.trim() || null
   if (datos.instrucciones !== undefined) payload.assistant_system_prompt = datos.instrucciones?.trim() || null
@@ -502,8 +536,9 @@ export async function guardarClaveTex(clave: string): Promise<{ ok: true } | { o
   const ritmo = await rateLimit('tex_clave', g.ctx.userId, { limit: 10, window: 600 })
   if (!ritmo.allowed) return { ok: false, error: 'Probaste muchas claves seguidas. Esperá unos minutos.' }
 
-  const prueba = await probarClaveAnthropic(limpia)
-  if (!prueba.ok) return prueba
+  // Contra el modelo que usa Tex en esta org: es el que la clave tiene que poder usar.
+  const prueba = await probarClaveAnthropic(limpia, modeloTex(g.config.modelo))
+  if (!prueba.ok) return { ok: false, error: prueba.error }
   let cifrada: string
   try {
     cifrada = await cifrarSecreto(limpia)

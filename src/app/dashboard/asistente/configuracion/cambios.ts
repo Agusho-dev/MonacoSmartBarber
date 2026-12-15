@@ -1,6 +1,6 @@
 // =============================================================================
-// Los cambios que Configurar Tex guarda al tocarlos (profundidad, acceso a
-// datos, Modo Pro), sin React: lo que se manda, el cambio optimista y cómo se
+// Los cambios que Configurar Tex guarda al tocarlos (modelo, profundidad,
+// acceso a datos, Modo Pro), sin React: lo que se manda, el cambio optimista y cómo se
 // deshace si el servidor dice que no. Lo usa asistente-config-client.tsx y lo
 // prueban las suites del scratchpad.
 //
@@ -12,11 +12,11 @@
 // de la base (decía que Tex no leía Sueldos, un dominio sensible, y sí lo leía).
 // =============================================================================
 
-import type { TexConfigVista, TexEsfuerzo } from '@/lib/tex/contrato'
+import type { TexConfigVista, TexEsfuerzo, TexModelo } from '@/lib/tex/contrato'
 
 export interface CambioConfig {
   /** Lo que va a `guardarConfigTex`. */
-  pedido: { esfuerzo?: TexEsfuerzo; accesoDatos?: Record<string, boolean>; modoPro?: boolean }
+  pedido: { modelo?: TexModelo; esfuerzo?: TexEsfuerzo; accesoDatos?: Record<string, boolean>; modoPro?: boolean }
   optimista: (c: TexConfigVista) => TexConfigVista
   /** Si el pedido falla: vuelve atrás sólo este cambio, y sólo si sigue puesto. */
   revertir: (c: TexConfigVista) => TexConfigVista
@@ -27,6 +27,14 @@ export function cambioDeDominio(id: string, encendido: boolean): CambioConfig {
     pedido: { accesoDatos: { [id]: encendido } },
     optimista: (c) => ({ ...c, accesoDatos: { ...c.accesoDatos, [id]: encendido } }),
     revertir: (c) => (c.accesoDatos[id] === encendido ? { ...c, accesoDatos: { ...c.accesoDatos, [id]: !encendido } } : c),
+  }
+}
+
+export function cambioDeModelo(previo: TexModelo, modelo: TexModelo): CambioConfig {
+  return {
+    pedido: { modelo },
+    optimista: (c) => ({ ...c, modelo }),
+    revertir: (c) => (c.modelo === modelo ? { ...c, modelo: previo } : c),
   }
 }
 
@@ -48,7 +56,7 @@ export function cambioDeModoPro(modoPro: boolean): CambioConfig {
 
 /** Lo guardado de verdad, para volver a mostrarlo después de un error. */
 export function conLoGuardado(c: TexConfigVista, guardado: TexConfigVista): TexConfigVista {
-  return { ...c, esfuerzo: guardado.esfuerzo, accesoDatos: guardado.accesoDatos, modoPro: guardado.modoPro }
+  return { ...c, modelo: guardado.modelo, esfuerzo: guardado.esfuerzo, accesoDatos: guardado.accesoDatos, modoPro: guardado.modoPro }
 }
 
 /**

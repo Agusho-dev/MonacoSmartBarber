@@ -14,9 +14,10 @@
 // Un error ANTES de la primera letra vuelve como JSON con su status; uno a
 // mitad del stream corta el stream (el browser se queda con lo que llegó).
 //
-// Modelo: el de Tex (TEX_MODELO, Claude Haiku 5.5), con la clave de Tex
-// (resolverClaveTex). Esfuerzo bajo: es un mensaje de una a cuatro oraciones y
-// la tarjeta lo pide apenas sube al tope de la pila. No descuenta del tope
+// Modelo: siempre Claude Haiku 5.5 (`TEX_MODELO_RAPIDO`), aunque la org haya
+// elegido Sonnet u Opus para Tex, con la clave de Tex (resolverClaveTex).
+// Esfuerzo bajo: es un mensaje de una a cuatro oraciones y la tarjeta lo pide
+// apenas sube al tope de la pila. No descuenta del tope
 // mensual de Tex: es otra cosa (un borrador cuesta ~US$0,0005).
 // =============================================================================
 
@@ -33,7 +34,7 @@ import { conversacionDelAlcance } from '@/lib/mensajeria/pendientes-servidor'
 import { leerCasoParaBorrador, leerDatosDelNegocio } from '@/lib/mensajeria/borrador-datos'
 import { AJUSTES_BORRADOR, armarPedidoBorrador, armarSystemBorrador } from '@/lib/mensajeria/borrador-prompt'
 import { crearClienteTex, resolverClaveTex } from '@/lib/tex/cliente'
-import { TEX_MODELO } from '@/lib/tex/contrato'
+import { TEX_MODELO_RAPIDO, modeloTex } from '@/lib/tex/contrato'
 import { resumirError } from '@/lib/tex/motor'
 
 export const runtime = 'nodejs'
@@ -134,7 +135,7 @@ export async function POST(req: Request): Promise<Response> {
   // type-check y sería un 400 (tex.md). Sin `thinking`: en Haiku 5.5 corre
   // adaptativo por defecto, y con esfuerzo bajo casi no piensa.
   const params = {
-    model: TEX_MODELO,
+    model: modeloTex(TEX_MODELO_RAPIDO).api,
     max_tokens: 2000,
     output_config: { effort: 'low' },
     system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],

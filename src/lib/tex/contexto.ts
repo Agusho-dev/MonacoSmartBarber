@@ -33,12 +33,14 @@ import { resolverAlcanceDelUsuario } from '@/lib/alcance-sucursales'
 import { getCachedAuthUser } from '@/lib/auth-cache'
 import { createAdminClient } from '@/lib/supabase/server'
 import { getLocalDateStr } from '@/lib/time-utils'
-import type { TexEsfuerzo } from './contrato'
+import { TEX_MODELO_POR_DEFECTO, esModeloTex, type TexEsfuerzo, type TexModelo } from './contrato'
 import { nombreDePila } from './formato'
 import type { TexContexto, TexSucursal } from './herramientas/tipos'
 
 /** Lo que la org configuró para Tex (además de lo que ya está en el contexto). */
 export interface TexConfigOrg {
+  /** La familia de Claude (la versión la resuelve `modeloTex`). */
+  modelo: TexModelo
   esfuerzo: TexEsfuerzo
   persona: string | null
   instrucciones: string | null
@@ -53,9 +55,11 @@ export interface TexConfigOrg {
 const ESFUERZOS: readonly TexEsfuerzo[] = ['low', 'medium', 'high']
 
 /** Columnas de Tex en organization_ai_config: NUNCA `select('*')` (hay claves en esa fila). */
-export const COLUMNAS_CONFIG_TEX = 'assistant_effort, assistant_persona, assistant_system_prompt, assistant_data_access, assistant_pro_mode'
+export const COLUMNAS_CONFIG_TEX =
+  'assistant_model_family, assistant_effort, assistant_persona, assistant_system_prompt, assistant_data_access, assistant_pro_mode'
 
 interface FilaConfig {
+  assistant_model_family: string | null
   assistant_effort: string | null
   assistant_persona: string | null
   assistant_system_prompt: string | null
@@ -70,7 +74,11 @@ export function leerFilaConfig(fila: FilaConfig | null): TexConfigOrg {
     for (const [k, v] of Object.entries(crudo as Record<string, unknown>)) if (typeof v === 'boolean') acceso[k] = v
   }
   const esfuerzo = ESFUERZOS.find((e) => e === fila?.assistant_effort) ?? 'medium'
+  // Un valor desconocido (no debería: hay un CHECK) cae al de siempre, no a un 400 de la API.
+  const familia = fila?.assistant_model_family
+  const modelo = esModeloTex(familia) ? familia : TEX_MODELO_POR_DEFECTO
   return {
+    modelo,
     esfuerzo,
     persona: fila?.assistant_persona?.trim() || null,
     instrucciones: fila?.assistant_system_prompt?.trim() || null,

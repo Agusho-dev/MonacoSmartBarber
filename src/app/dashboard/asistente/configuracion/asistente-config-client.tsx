@@ -5,14 +5,15 @@
 // settings.manage: el gate está en la página y en cada action).
 //
 // Cómo se guarda cada cosa:
-//   - Interruptores y opciones (profundidad, acceso a datos, Modo Pro): al
-//     tocarlos, con el cambio optimista y vuelta atrás si el servidor dice que no.
+//   - Interruptores y opciones (modelo, profundidad, acceso a datos, Modo Pro):
+//     al tocarlos, con el cambio optimista y vuelta atrás si el servidor dice que no.
 //   - Textos (personalidad, instrucciones): con su botón "Guardar".
 //   - Claves: con su botón; la de Anthropic se valida contra la API antes de
 //     guardarse (cifrada). Nunca vuelven al navegador.
 //   - Animaciones: por navegador (localStorage), al instante.
-// Sin selector de modelo ni de temperatura: Tex corre en Claude Haiku 5.5 y
-// desde el 21/10/2026 mandar temperature es un 400.
+// El modelo se elige por familia (Haiku, Sonnet, Opus): siempre la última
+// versión de cada una (`TEX_MODELOS`). Sin selector de temperatura: desde el
+// 21/10/2026 mandarla es un 400.
 // =============================================================================
 
 import { useState, useTransition } from 'react'
@@ -21,6 +22,7 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
+  BrainCircuit,
   Gauge,
   KeyRound,
   Loader2,
@@ -49,11 +51,14 @@ import {
   TEX_ESFUERZOS,
   TEX_MAX_INSTRUCCIONES,
   TEX_MAX_PERSONA,
-  TEX_MODELO_ETIQUETA,
+  TEX_MODELOS,
+  modeloTex,
   type TexConfigVista,
   type TexEsfuerzo,
+  type TexModelo,
   type TexOrigenClave,
 } from '@/lib/tex/contrato'
+import { costoConTarifaUsd } from '@/lib/tex/costo'
 import { esErrorDeVersion, TEXTO_RECARGA_MANUAL } from '@/lib/recarga-version'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -78,6 +83,7 @@ import { CampoClave, ChipEstado, Seccion, type TonoEstado } from './components/p
 import {
   cambioDeDominio,
   cambioDeEsfuerzo,
+  cambioDeModelo,
   cambioDeModoPro,
   conLoGuardado,
   crearSincronizadorConfig,
@@ -232,6 +238,11 @@ function Formulario({
     })
   }
 
+  function cambiarModelo(modelo: TexModelo) {
+    if (modelo === config.modelo) return
+    guardarCampo(cambioDeModelo(config.modelo, modelo), `Tex ahora responde con ${modeloTex(modelo).etiqueta}.`)
+  }
+
   function cambiarEsfuerzo(esfuerzo: TexEsfuerzo) {
     if (esfuerzo === config.esfuerzo) return
     const etiqueta = TEX_ESFUERZOS.find((e) => e.id === esfuerzo)?.etiqueta ?? esfuerzo
@@ -300,6 +311,8 @@ function Formulario({
       )}
 
       <ClaveAnthropic config={config} setConfig={setConfig} puedeEditar={puedeEditar} />
+
+      <ElegirModelo config={config} puedeEditar={puedeEditar} onCambiar={cambiarModelo} />
 
       <Seccion
         id="profundidad"
@@ -483,13 +496,80 @@ function Formulario({
         id="uso"
         icono={Activity}
         titulo="Uso del mes"
-        descripcion={`Respuestas de Tex desde el 1 del mes. Funciona con ${TEX_MODELO_ETIQUETA}.`}
+        descripcion={`Respuestas de Tex desde el 1 del mes. Hoy responde con ${modeloTex(config.modelo).etiqueta}.`}
       >
         <UsoDelMes uso={config.usoMes} error={config.usoMesError ?? null} releyendo={releyendoUso} onReintentar={releerUso} />
       </Seccion>
 
       <Animaciones />
     </>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modelo
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Haiku, Sonnet u Opus, cada uno en su última versión. Debajo de cada uno, lo que
+ * habrían costado los tokens de este mes con su tarifa: la diferencia entre los
+ * tres es de 20 y 40 veces, y verla en pesos de verdad ayuda a elegir. Es una
+ * estimación (cada modelo piensa distinto y usa otra cantidad de tokens) y sólo
+ * aparece si se pudo leer el uso y hubo respuestas.
+ */
+function ElegirModelo({
+  config,
+  puedeEditar,
+  onCambiar,
+}: {
+  config: TexConfigVista
+  puedeEditar: boolean
+  onCambiar: (modelo: TexModelo) => void
+}) {
+  const conEstimacion = !config.usoMesError && config.usoMes.respuestas > 0
+  return (
+    <Seccion
+      id="modelo"
+      icono={BrainCircuit}
+      titulo="Modelo"
+      descripcion="Con qué modelo de Claude piensa Tex. Siempre usa la versión más nueva de cada uno."
+    >
+      <div role="radiogroup" aria-label="Modelo de Tex" className="grid gap-2 sm:grid-cols-3">
+        {TEX_MODELOS.map((m) => {
+          const activo = config.modelo === m.id
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={activo}
+              disabled={!puedeEditar}
+              onClick={() => onCambiar(m.id)}
+              className={cn(
+                'flex min-h-11 flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--tex)]/60 disabled:pointer-events-none disabled:opacity-60',
+                activo ? 'border-[color:var(--tex)]/60 bg-[color:var(--tex)]/10' : 'border-border hover:border-white/20 hover:bg-white/[0.03]',
+              )}
+            >
+              <span className="flex w-full items-baseline justify-between gap-2">
+                <span className={cn('text-sm font-semibold', activo && 'text-[color:var(--tex-texto)]')}>{m.nombre}</span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{m.etiqueta.replace(/^Claude /, '')}</span>
+              </span>
+              <span className="text-xs leading-snug text-muted-foreground">{m.detalle}</span>
+              <span className="mt-1 text-[11px] font-medium text-foreground/80">{m.costoRelativo}</span>
+              {conEstimacion && (
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  Este mes: {costoLegible(costoConTarifaUsd(config.usoMes, m.tarifa))}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+        Cambia desde la próxima pregunta, también en las conversaciones abiertas. Los títulos y los borradores de Mensajería siguen con
+        Haiku.{conEstimacion ? ' «Este mes» es lo que habrían costado tus respuestas del mes con cada modelo: una estimación.' : ''}
+      </p>
+    </Seccion>
   )
 }
 
@@ -563,7 +643,7 @@ function ClaveAnthropic({
       icono={KeyRound}
       titulo="Clave de Anthropic"
       extra={<ChipEstado tono={estado.tono}>{estado.texto}</ChipEstado>}
-      descripcion={`Tex funciona con ${TEX_MODELO_ETIQUETA}. La clave se valida con Anthropic al guardarla, se guarda cifrada y no se vuelve a mostrar.`}
+      descripcion={`Tex responde con ${modeloTex(config.modelo).etiqueta}. La clave se valida con Anthropic al guardarla, se guarda cifrada y no se vuelve a mostrar.`}
     >
       {config.origenClave === 'entorno' && (
         <p className="mb-3 text-xs text-muted-foreground">

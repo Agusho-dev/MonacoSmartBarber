@@ -326,7 +326,7 @@ El detalle está en `../.claude/rules/monitoreo.md` y el programa del local en `
 
 El detalle está en `../.claude/rules/tex.md` y `../.claude/rules/conciliacion-mp.md`. Mapa del código:
 
-- **Tex** (la IA del dashboard, Claude Haiku 5.5): ruta `/api/tex/chat`, servidor en `src/lib/tex/*` (motor, turno, historial, prompt, herramientas), actions en `src/lib/actions/tex.ts`, UI en `src/components/tex/*` (cara animada, chat, panel ⌘K, bloques, lienzo) y `src/app/dashboard/asistente/**`, PDF en `src/lib/tex/pdf.ts` + `pdf-dibujo.ts`, imágenes en `public/tex/`. El asistente viejo (`/api/asistente/chat`, `src/lib/asistente/*`) queda en el repo para bundles viejos (Known Risk #38 del CLAUDE.md raíz).
+- **Tex** (la IA del dashboard; la org elige Claude Haiku, Sonnet u Opus en Configurar Tex, siempre la última versión: `TEX_MODELOS` en `src/lib/tex/contrato.ts`, mig 245): ruta `/api/tex/chat`, servidor en `src/lib/tex/*` (motor, turno, historial, prompt, herramientas), actions en `src/lib/actions/tex.ts`, UI en `src/components/tex/*` (cara animada, chat, panel ⌘K, bloques, lienzo) y `src/app/dashboard/asistente/**`, PDF en `src/lib/tex/pdf.ts` + `pdf-dibujo.ts`, imágenes en `public/tex/`. El asistente viejo (`/api/asistente/chat`, `src/lib/asistente/*`) queda en el repo para bundles viejos (Known Risk #38 del CLAUDE.md raíz).
 - **Conciliación**: motor y sincronización en `src/lib/conciliacion-mp/*` (el motor y la narrativa son puros), actions en `src/lib/actions/conciliacion-mp.ts`, pantalla `src/app/dashboard/conciliacion/**`, página pública del titular `src/app/conectar-mp/**`, callback de OAuth `src/app/api/mercadopago/conciliacion/callback`, cron `src/app/api/cron/mp-movimientos` (su `pg_cron` es la `228b`, aplicada el 24/oct/2026). La app de OAuth de la conciliación es de la cuenta de Mercado Pago de Nico Maidana (la de señas, de Tony): sus credenciales van en `MP_CONCILIACION_CLIENT_ID`/`_SECRET`.
 - Permisos nuevos: `conciliacion.view` / `conciliacion.manage`.
 
@@ -355,7 +355,7 @@ Los crons se disparan desde **pg_cron en Supabase** (ver migración 087) haciend
 
 ## SQL Migrations
 
-Located in `supabase/migrations/`, numbered sequentially (through `244` at dic/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
+Located in `supabase/migrations/`, numbered sequentially (through `245` at dic/2026). Las escritas pero NO aplicadas (con gate) viven en `supabase/migrations_pendientes/` con un README del orden: no moverlas a `migrations/` hasta aplicarlas. Always use `IF NOT EXISTS`/`IF EXISTS` for idempotency. Comments in Spanish. Migrations 030–036 added mobile app support; 047–051 added multi-tenant org support. Changes to those tables affect the Flutter mobile app (`../Monaco-mobile`).
 
 ## Environment Variables
 

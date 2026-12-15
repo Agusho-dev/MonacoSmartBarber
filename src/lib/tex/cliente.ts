@@ -20,7 +20,7 @@ import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import { createAdminClient } from '@/lib/supabase/server'
 import { descifrarSecreto } from '@/lib/crypto/secretos'
-import { TEX_MODELO, TEX_MODELO_ETIQUETA, type TexOrigenClave } from './contrato'
+import type { TexModeloInfo, TexOrigenClave } from './contrato'
 
 interface FilaClaves {
   anthropic_api_key_cifrada: string | null
@@ -89,22 +89,32 @@ export function crearClienteTex(clave: string): Anthropic {
 }
 
 /**
- * Valida una clave contra la API sin gastar tokens: `GET /v1/models/claude-haiku-5-5`.
+ * Por qué no sirve una clave: `rechazada` (401: Anthropic no la reconoce), `sin_acceso`
+ * (403/404: la clave no puede usar ese modelo) o `no_se_pudo` (la red, Anthropic caído:
+ * no se sabe).
+ */
+export type MotivoClaveInvalida = 'rechazada' | 'sin_acceso' | 'no_se_pudo'
+
+/**
+ * Valida una clave contra la API sin gastar tokens: `GET /v1/models/<modelo>`.
  * 200 = sirve; 401 = Anthropic la rechaza; 403/404 = la clave no tiene acceso al modelo.
  */
-export async function probarClaveAnthropic(clave: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function probarClaveAnthropic(
+  clave: string,
+  modelo: TexModeloInfo,
+): Promise<{ ok: true } | { ok: false; motivo: MotivoClaveInvalida; error: string }> {
   const cliente = new Anthropic({ apiKey: clave, maxRetries: 1, timeout: 15_000 })
   try {
-    await cliente.models.retrieve(TEX_MODELO)
+    await cliente.models.retrieve(modelo.api)
     return { ok: true }
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) return { ok: false, error: 'Anthropic rechazó la clave.' }
+    if (err instanceof Anthropic.AuthenticationError) return { ok: false, motivo: 'rechazada', error: 'Anthropic rechazó la clave.' }
     if (err instanceof Anthropic.NotFoundError || err instanceof Anthropic.PermissionDeniedError) {
-      return { ok: false, error: `Esa clave no tiene acceso a ${TEX_MODELO_ETIQUETA}.` }
+      return { ok: false, motivo: 'sin_acceso', error: `Esa clave no tiene acceso a ${modelo.etiqueta}.` }
     }
     if (err instanceof Anthropic.APIError && !(err instanceof Anthropic.APIConnectionError)) {
       console.error('[tex] validando una clave de Anthropic:', err.constructor.name, err.status ?? '-', err.type ?? '-')
     }
-    return { ok: false, error: 'No pudimos validar la clave. Probá de nuevo.' }
+    return { ok: false, motivo: 'no_se_pudo', error: 'No pudimos validar la clave. Probá de nuevo.' }
   }
 }

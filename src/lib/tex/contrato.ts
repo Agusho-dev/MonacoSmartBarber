@@ -23,10 +23,111 @@ import type { UIMessage } from 'ai'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Modelo
+//
+// La organización elige la FAMILIA (Haiku, Sonnet u Opus), no la versión: en la
+// base se guarda 'haiku' | 'sonnet' | 'opus' (organization_ai_config.
+// assistant_model_family, mig 245) y esta tabla dice cuál es la última versión
+// de cada una. Cuando Anthropic saca una nueva se cambia ACÁ (id, etiqueta y
+// tarifa) y todas las organizaciones pasan a ella con el deploy.
+//
+// No se descubre sola con la API de modelos, a propósito: una versión nueva
+// puede cambiar lo que la API acepta (Opus 5.5 y Sonnet 5.5 hicieron un 400 de
+// `thinking: disabled` y de `tool_choice: any`) y trae otra tarifa. Pasarse sola
+// en producción podía romper Tex o calcular mal el costo sin que nadie lo note.
+// Antes de subir una versión: leer su guía de migración, revisar el motor
+// (motor.ts) y el título (titulo.ts), y probar un turno con herramientas.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const TEX_MODELO = 'claude-haiku-5-5' as const
-export const TEX_MODELO_ETIQUETA = 'Claude Haiku 5.5'
+export type TexModelo = 'haiku' | 'sonnet' | 'opus'
+
+/** USD por millón de tokens. La caché escrita es la de 5 minutos (la única que usa Tex). */
+export interface TexTarifa {
+  entrada: number
+  salida: number
+  cacheLeido: number
+  cacheEscrito: number
+}
+
+export interface TexModeloInfo {
+  id: TexModelo
+  /** El id de la API: la última versión de la familia. */
+  api: string
+  /** "Claude Haiku 5.5" */
+  etiqueta: string
+  /** "Haiku" */
+  nombre: string
+  detalle: string
+  /** Lo que cuesta una respuesta al lado de Haiku, para elegir. */
+  costoRelativo: string
+  tarifa: TexTarifa
+  /**
+   * Una tarifa más cara para los pedidos cuyo prompt (entrada + caché leída y
+   * escrita) pasa `desde` tokens. Sólo Haiku 5.5; Sonnet y Opus cobran igual
+   * todo el millón de contexto. Ver costo.ts.
+   */
+  tarifaPromptLargo?: { desde: number; tarifa: TexTarifa }
+  /**
+   * Lo que escribe ANTES de llamar a una herramienta no vuelve como texto sino
+   * como un bloque de pensamiento (vacío con `display: 'omitted'`): la persona
+   * no lo ve. Pasa en Opus 5.5 y Sonnet 5.5, no en Haiku 5.5. Con esto el prompt
+   * le pide escribir la respuesta después de la última herramienta (prompt.ts).
+   */
+  textoEntreHerramientasOculto: boolean
+}
+
+/** En el orden en que se ofrecen. Precios: platform.claude.com/docs/en/about-claude/pricing (dic/2026). */
+export const TEX_MODELOS: readonly TexModeloInfo[] = [
+  {
+    id: 'haiku',
+    api: 'claude-haiku-5-5',
+    etiqueta: 'Claude Haiku 5.5',
+    nombre: 'Haiku',
+    detalle: 'Rápido y muy económico. Alcanza para las preguntas del día a día.',
+    costoRelativo: 'El más económico',
+    tarifa: { entrada: 0.1, salida: 0.5, cacheLeido: 0.01, cacheEscrito: 0.125 },
+    tarifaPromptLargo: { desde: 100_000, tarifa: { entrada: 0.5, salida: 2.5, cacheLeido: 0.05, cacheEscrito: 0.625 } },
+    textoEntreHerramientasOculto: false,
+  },
+  {
+    id: 'sonnet',
+    api: 'claude-sonnet-5-5',
+    etiqueta: 'Claude Sonnet 5.5',
+    nombre: 'Sonnet',
+    detalle: 'Más criterio para cruzar datos y armar informes. Tarda un poco más.',
+    costoRelativo: '≈ 20 veces Haiku',
+    tarifa: { entrada: 2, salida: 10, cacheLeido: 0.1, cacheEscrito: 2.5 },
+    textoEntreHerramientasOculto: true,
+  },
+  {
+    id: 'opus',
+    api: 'claude-opus-5-5',
+    etiqueta: 'Claude Opus 5.5',
+    nombre: 'Opus',
+    detalle: 'El más capaz, para análisis difíciles con muchos números. Es el más lento.',
+    costoRelativo: '≈ 40 veces Haiku',
+    tarifa: { entrada: 4, salida: 20, cacheLeido: 0.2, cacheEscrito: 5 },
+    textoEntreHerramientasOculto: true,
+  },
+]
+
+/** El de una organización que nunca eligió (y el default de la columna). */
+export const TEX_MODELO_POR_DEFECTO: TexModelo = 'haiku'
+
+/**
+ * Lo chico va siempre con Haiku, elija lo que elija la organización: el título de
+ * cada conversación (titulo.ts) y el borrador de «Por responder» en Mensajería.
+ * Son textos de una línea que tienen que llegar enseguida, y el título apaga el
+ * pensamiento, que en Opus 5.5 y Sonnet 5.5 es un 400.
+ */
+export const TEX_MODELO_RAPIDO: TexModelo = 'haiku'
+
+export function esModeloTex(valor: unknown): valor is TexModelo {
+  return TEX_MODELOS.some((m) => m.id === valor)
+}
+
+export function modeloTex(id: TexModelo): TexModeloInfo {
+  return TEX_MODELOS.find((m) => m.id === id) ?? TEX_MODELOS[0]
+}
 
 export type TexEsfuerzo = 'low' | 'medium' | 'high'
 
@@ -35,14 +136,6 @@ export const TEX_ESFUERZOS: { id: TexEsfuerzo; etiqueta: string; detalle: string
   { id: 'medium', etiqueta: 'Equilibrado', detalle: 'Recomendado. Piensa lo justo para cruzar datos y armar informes.' },
   { id: 'high', etiqueta: 'Profundo', detalle: 'Analiza más antes de responder. Tarda más y cuesta un poco más.' },
 ]
-
-/** Precio de Claude Haiku 5.5 (prompts ≤ 100K tokens), en USD por millón de tokens. */
-export const TEX_PRECIO_USD_MTOK = {
-  entrada: 0.1,
-  salida: 0.5,
-  cacheLeido: 0.01,
-  cacheEscrito: 0.125,
-} as const
 
 export const TEX_MAX_CARACTERES = 2000
 
@@ -151,7 +244,7 @@ export interface TexSalidaUI {
 export type TexFase = 'pensando' | 'consultando' | 'redactando'
 
 export type TexCodigoAviso =
-  | 'rechazo' // stop_reason refusal (Haiku 5.5 no tiene fallback del lado del servidor)
+  | 'rechazo' // stop_reason refusal (sin fallback a otro modelo: motor.ts)
   | 'limite_respuesta' // max_tokens
   | 'pasos' // se agotaron los pasos de herramientas del turno
   | 'interrumpido' // la persona apretó Detener
@@ -175,12 +268,19 @@ export interface TexUso {
   cacheLeido: number
   cacheEscrito: number
   /**
-   * Costo en USD, sumado pedido a pedido con la tarifa de CADA pedido: un pedido cuyo
-   * prompt (entrada + caché) pasa los 100K tokens se cobra 5 veces más caro, y con los
-   * tokens del turno sumados ya no se sabe cuál cruzó (src/lib/tex/costo.ts). Ausente en
-   * los turnos guardados antes de este campo.
+   * Costo en USD, sumado pedido a pedido con la tarifa del modelo de CADA pedido (el
+   * título va siempre con Haiku) y, en Haiku, con la de su tamaño: un prompt de más de
+   * 100K tokens se cobra 5 veces más caro, y con los tokens del turno sumados ya no se
+   * sabe cuál cruzó (src/lib/tex/costo.ts). Ausente en los turnos guardados antes de
+   * este campo.
    */
   costoUsd?: number
+  /**
+   * El id de la API del modelo que respondió ("claude-opus-5-5"): la versión exacta,
+   * no la familia, porque la última versión de una familia cambia con el tiempo.
+   * Ausente en los turnos anteriores a la elección de modelo (todos de Claude Haiku 5.5).
+   */
+  modelo?: string
 }
 
 /** Todo opcional: el cliente mezcla lo que llega en 'start', 'message-metadata' y 'finish'. */
@@ -368,6 +468,7 @@ export type TexOrigenClave = 'org' | 'entorno' | 'legado'
 export interface TexConfigVista {
   tieneClave: boolean
   origenClave: TexOrigenClave | null
+  modelo: TexModelo
   esfuerzo: TexEsfuerzo
   persona: string | null
   instrucciones: string | null

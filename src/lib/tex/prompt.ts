@@ -17,8 +17,12 @@ import 'server-only'
 //
 // Lo que cambia en cada pregunta (la hora y la pantalla desde la que escribe
 // la persona) viaja en un `role: 'system'` A MITAD de conversación, justo
-// después del mensaje del usuario (Haiku 5.5, sin beta). Se guarda con el
-// turno del usuario, así el historial reconstruido es idéntico.
+// después del mensaje del usuario (Haiku 5.5, Sonnet 5.5 y Opus 5.5 lo aceptan
+// sin beta). Se guarda con el turno del usuario, así el historial reconstruido
+// es idéntico.
+//
+// El system cambia apenas con el modelo (una regla para Sonnet y Opus, abajo):
+// no importa para la caché, que ya es una por modelo.
 //
 // La pantalla llega del browser: se valida contra un patrón de rutas del
 // dashboard antes de usarla. Es contexto, nunca instrucciones.
@@ -52,6 +56,11 @@ export interface OpcionesSystemTex {
    * ausente = no se pudo leer o no hay: el prompt sale sin la sección.
    */
   equipo?: TexEquipoSucursal[] | null
+  /**
+   * El modelo devuelve como pensamiento (que no se ve) lo que escribe antes de llamar
+   * a una herramienta: Opus 5.5 y Sonnet 5.5 (`TexModeloInfo.textoEntreHerramientasOculto`).
+   */
+  textoEntreHerramientasOculto?: boolean
 }
 
 /** "- Rondeau: Chipi, Fabrizio Galeassi". Determinístico (va en el prefijo cacheable). */
@@ -73,14 +82,15 @@ Si la persona nombra a alguien de esta lista, es un BARBERO del equipo, no un cl
 
 /**
  * El system de Tex como UN bloque con `cache_control` (breakpoint 2 de 3:
- * cachea tools + system). Por debajo de 512 tokens Haiku 5.5 no cachea; este
- * prompt más las herramientas pasan holgado ese mínimo.
+ * cachea tools + system). Por debajo del mínimo del modelo (512 tokens en
+ * Haiku 5.5 y Opus 5.5) no cachea; este prompt más las herramientas lo pasan
+ * holgado.
  */
 export function armarSystemTex(o: OpcionesSystemTex): Anthropic.TextBlockParam[] {
   return [{ type: 'text', text: textoSystemTex(o), cache_control: { type: 'ephemeral' } }]
 }
 
-export function textoSystemTex({ ctx, persona, instrucciones, herramientas, equipo }: OpcionesSystemTex): string {
+export function textoSystemTex({ ctx, persona, instrucciones, herramientas, equipo, textoEntreHerramientasOculto }: OpcionesSystemTex): string {
   const tiene = new Set(herramientas)
   const secciones: string[] = []
 
@@ -112,6 +122,16 @@ Hoy es ${diaLargo(ctx.hoy)} (hora de Argentina). Moneda: ${ctx.moneda}, con form
     // un instante como respuesta: sin narración, no hay texto que salte de lugar.
     '- Mientras consultás no escribas nada: ni lo que vas a buscar ni lo que vas encontrando. Escribí una sola vez, al final, la respuesta completa.',
   )
+  if (textoEntreHerramientasOculto) {
+    // En Opus 5.5 y Sonnet 5.5 el texto previo a un tool_use vuelve como pensamiento
+    // vacío: una respuesta escrita antes de `mostrar` o `graficar` no le llegaba a nadie.
+    const visibles = ['mostrar', 'graficar', 'generar_informe'].filter((h) => tiene.has(h)).map((h) => `\`${h}\``)
+    const tambien =
+      visibles.length === 0 ? '' : `, también de ${visibles.length === 1 ? visibles[0] : `${visibles.slice(0, -1).join(', ')} y ${visibles[visibles.length - 1]}`}`
+    trabajo.push(
+      `- Tu respuesta va DESPUÉS de la última herramienta${tambien}: lo que escribas antes de llamar a una herramienta no le llega a la persona.`,
+    )
+  }
   if (conMostrar) {
     trabajo.push(
       '- La persona ve tu texto y lo que muestres con `mostrar`, `graficar` o `generar_informe`. Lo que traen las demás herramientas NO se ve en el chat: queda plegado arriba de tu respuesta, en el detalle de lo que consultaste, y la persona lo ve sólo si lo abre. Cuando una tabla o unas tarjetas ayuden, mostrá el resultado con `mostrar` (cada resultado que se puede mostrar trae su id en `mostrar_con`) en vez de copiar los números; no muestres resultados vacíos, fallidos ni intermedios. Si `mostrar` devuelve `resultado_desconocido`, usá uno de los ids válidos.',
