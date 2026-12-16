@@ -8,6 +8,7 @@ import {
   listPushCampaigns,
   getPushSettings,
 } from '@/lib/actions/push-notifications'
+import { COLUMNAS_BANNER, esSucursalVisibleEnLaApp, type BannerCartelera } from '@/lib/app-movil/cartelera'
 import { redirect } from 'next/navigation'
 import { AppMovilClient } from './app-movil-client'
 
@@ -18,58 +19,82 @@ interface AppMovilPageProps {
 }
 
 /**
- * /dashboard/app-movil — el único lugar desde donde se gestiona la app de
- * clientes: Puntos · Cartelera · Notificaciones (push). El catálogo de
- * premios vive en /dashboard/fidelizacion (la pestaña queda como enlace).
+ * /dashboard/app-movil — lo que la app de clientes muestra y manda que no es el
+ * programa de fidelización: la Cartelera (banners del Inicio) y las
+ * Notificaciones push. Los puntos, los premios y las categorías se cargan en
+ * /dashboard/fidelizacion, y la pantalla lo dice arriba de todo.
  *
- * La pestaña Notificaciones se arma con los mismos loaders que tenía
- * `/dashboard/notificaciones` (que hoy redirige acá) y se gatea por permiso
- * aparte (`notifications.view`): el resto de la pantalla va por `rewards.view`.
+ * Hasta el 27/nov/2026 la primera pestaña era «Puntos», que escribía
+ * `rewards_config`: el sistema de puntos viejo, que nunca acreditó un punto y
+ * que ningún código lee desde la mig 204. Se fue, y `?tab=puntos` /
+ * `?tab=catalogo` caen en la Cartelera.
+ *
+ * Permisos: la Cartelera va por `rewards.view` (lo que pide el menú) y la
+ * edición por `rewards.manage`; Notificaciones, por `notifications.view`. El
+ * menú sólo filtra: sin ninguno de los dos permisos la página no se abre.
  */
 export default async function AppMovilPage({ searchParams }: AppMovilPageProps) {
   const orgId = await getCurrentOrgId()
   if (!orgId) redirect('/login')
+
+  const perms = await getCurrentUserPermissions()
+  const verCartelera = perms['rewards.view'] === true
+  const verNotificaciones = perms['notifications.view'] === true
+  if (!verCartelera && !verNotificaciones) redirect('/dashboard')
+
   const { tab } = await searchParams
-  const branchIds = await getScopedBranchIds()
 
-  const supabase = createAdminClient()
-
-  const [
-    { data: branches },
-    { data: configs },
-    { data: billboard },
-    perms,
-  ] = await Promise.all([
-    branchIds.length > 0
-      ? supabase.from('branches').select('id, name').eq('organization_id', orgId).in('id', branchIds).eq('is_active', true).order('name')
-      : Promise.resolve({ data: [] }),
-    branchIds.length > 0
-      ? supabase.from('rewards_config').select('*').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
-    branchIds.length > 0
-      ? supabase.from('billboard_items').select('*, branch:branches(name)').in('branch_id', branchIds).order('sort_order')
-      : Promise.resolve({ data: [] }),
-    getCurrentUserPermissions(),
+  const [cartelera, notificaciones] = await Promise.all([
+    verCartelera ? cargarCartelera(orgId, perms['rewards.manage'] === true) : Promise.resolve(null),
+    verNotificaciones ? cargarNotificaciones(orgId, perms['notifications.manage'] === true) : Promise.resolve(null),
   ])
-
-  const notificaciones = perms['notifications.view']
-    ? await cargarNotificaciones(orgId, branchIds, perms['notifications.manage'] === true)
-    : null
 
   return (
     <AppMovilClient
-      branches={branches || []}
-      initialConfigs={configs || []}
-      initialBillboard={(billboard as Parameters<typeof AppMovilClient>[0]['initialBillboard']) || []}
       initialTab={tab}
+      cartelera={cartelera}
       notificaciones={notificaciones}
     />
   )
 }
 
-/** Mismos datos que cargaba `/dashboard/notificaciones/page.tsx`. */
-async function cargarNotificaciones(orgId: string, branchIds: string[], canManage: boolean) {
+async function cargarCartelera(orgId: string, puedeEditar: boolean) {
   const supabase = createAdminClient()
+  const [locale, bannersRes, sucursalesRes] = await Promise.all([
+    getOrgLocaleContext(),
+    supabase
+      .from('billboard_items')
+      .select(COLUMNAS_BANNER)
+      .eq('organization_id', orgId)
+      .order('sort_order')
+      .order('created_at')
+      .limit(100),
+    supabase
+      .from('branches')
+      .select('id, name, slug')
+      .eq('organization_id', orgId)
+      .eq('is_active', true)
+      .order('name'),
+  ])
+
+  if (bannersRes.error) console.error('[app-movil] cartelera:', bannersRes.error.message)
+
+  return {
+    // Un fallo de lectura NO es una cartelera vacía (Known Risk #15d): la
+    // pantalla lo dice en vez de invitar a cargar el primer banner.
+    banners: bannersRes.error ? null : ((bannersRes.data ?? []) as BannerCartelera[]),
+    sucursales: ((sucursalesRes.data ?? []) as { id: string; name: string; slug: string | null }[])
+      .filter(s => esSucursalVisibleEnLaApp(s.slug))
+      .map(s => ({ id: s.id, name: s.name })),
+    timezone: locale.timezone,
+    puedeEditar,
+  }
+}
+
+/** Mismos datos que cargaba `/dashboard/notificaciones/page.tsx`. */
+async function cargarNotificaciones(orgId: string, canManage: boolean) {
+  const supabase = createAdminClient()
+  const branchIds = await getScopedBranchIds()
   const [locale, org, branchesRes, tagsRes, overview, campaigns, settings] = await Promise.all([
     getOrgLocaleContext(),
     supabase.from('organizations').select('name, logo_url').eq('id', orgId).maybeSingle(),

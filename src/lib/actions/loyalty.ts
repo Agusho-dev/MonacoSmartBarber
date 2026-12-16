@@ -23,6 +23,7 @@ import { fetchAll } from '@/lib/supabase/fetch-all'
 import { getCurrentOrgId } from './org'
 import { currentUserCan } from './permissions-gate'
 import { isValidUUID } from '@/lib/validation'
+import { subirImagenBranding } from '@/lib/imagenes-branding'
 import type {
   LoyaltyClientSummary,
   LoyaltyDistribution,
@@ -499,33 +500,10 @@ export async function deleteReward(id: string): Promise<Ok<{ deactivated: boolea
   return { success: true, deactivated: false }
 }
 
-const MAX_BYTES = 5 * 1024 * 1024
-const MIMES_IMAGEN = ['image/jpeg', 'image/png', 'image/webp']
-
 export async function uploadRewardImage(formData: FormData): Promise<{ url: string } | Err> {
   const g = await requireManage()
   if ('error' in g) return g
-  const file = formData.get('file')
-  if (!(file instanceof File) || file.size === 0) return { error: 'No llegó ninguna imagen' }
-  if (file.size > MAX_BYTES) return { error: 'La imagen pesa más de 5 MB. Probá con una más liviana.' }
-  const tipo = (file.type || '').toLowerCase()
-  if (!MIMES_IMAGEN.includes(tipo)) {
-    return { error: tipo.includes('heic') || tipo.includes('heif')
-      ? 'Ese formato (HEIC de iPhone) no se puede subir. Exportala como JPG.'
-      : 'La imagen tiene que ser JPG, PNG o WEBP.' }
-  }
-  const supabase = createAdminClient()
-  const ext = tipo.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg'
-  const path = `rewards/${g.orgId}/${crypto.randomUUID()}.${ext}`
-  const { error: upErr } = await supabase.storage
-    .from('branding')
-    .upload(path, await file.arrayBuffer(), { contentType: tipo, cacheControl: '31536000', upsert: false })
-  if (upErr) {
-    console.error('[uploadRewardImage] storage:', upErr.message)
-    return { error: 'No pudimos subir la imagen: ' + upErr.message }
-  }
-  const { data } = supabase.storage.from('branding').getPublicUrl(path)
-  return { url: data.publicUrl }
+  return subirImagenBranding(formData, 'rewards', g.orgId, 'uploadRewardImage')
 }
 
 // ─── Servicios que cuentan como visita ───────────────────────────────────────

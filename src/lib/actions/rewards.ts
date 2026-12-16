@@ -1,7 +1,6 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/server'
-import { revalidatePath } from 'next/cache'
 import { validateBranchAccess } from './org'
 import { errorSinAccesoASucursal } from '@/lib/sesion-vencida'
 import { getBarberSession } from './auth'
@@ -16,56 +15,6 @@ import {
   type CheckoutReferralInfo,
   type RewardKind,
 } from '@/lib/loyalty-checkout'
-
-export async function updateRewardConfig(
-  branchId: string,
-  config: {
-    points_per_visit: number
-    redemption_threshold: number
-    reward_description: string
-    is_active: boolean
-  }
-) {
-  const orgId = await validateBranchAccess(branchId)
-  if (!orgId) return { error: 'No autorizado' }
-
-  // Admin client + validateBranchAccess (arriba): la RLS de rewards_config es owner/admin
-  // vía la tabla `staff` y bloqueaba a admins cross-branch / owners de organization_members
-  // (bug expense_tickets, 16/jul/2026). El scope de org lo da el branch_id ya validado.
-  const supabase = createAdminClient()
-
-  // Check if config exists
-  const { data: existing } = await supabase
-    .from('rewards_config')
-    .select('id')
-    .eq('branch_id', branchId)
-    .single()
-
-  let error
-  if (existing) {
-    const { error: updateError } = await supabase
-      .from('rewards_config')
-      .update(config)
-      .eq('id', existing.id)
-    error = updateError
-  } else {
-    const { error: insertError } = await supabase
-      .from('rewards_config')
-      .insert({
-        branch_id: branchId,
-        ...config,
-      })
-    error = insertError
-  }
-
-  if (error) {
-    return { error: 'Error al actualizar la configuración' }
-  }
-
-  revalidatePath('/dashboard/fidelizacion')
-  revalidatePath('/dashboard/app-movil')
-  return { success: true }
-}
 
 /**
  * ¿Dos client_id son la MISMA persona? (misma org + mismos últimos 10 dígitos de

@@ -27,6 +27,7 @@ import { getFilteredClientIds, type AudienceFilters } from './client-segments'
 import { getOrgLocaleContext } from '@/lib/i18n'
 import { getTzOffsetISO } from '@/lib/time-utils'
 import { isValidUUID } from '@/lib/validation'
+import { subirImagenBranding } from '@/lib/imagenes-branding'
 import {
   PUSH_TITLE_MAX,
   PUSH_BODY_MAX,
@@ -863,38 +864,14 @@ export async function savePushSettings(input: SavePushSettingsInput): Promise<{ 
 
 // ─── Imagen de campaña ───────────────────────────────────────────────────────
 
-const MIMES_IMAGEN = ['image/jpeg', 'image/png', 'image/webp']
-const MAX_BYTES = 5 * 1024 * 1024
-
 /**
  * Sube la imagen de una campaña al bucket público `branding` (la notificación
  * la muestra FCM/APNs, así que tiene que ser una URL https pública). La
- * pantalla la comprime antes de mandarla; acá se valida tipo y peso igual.
+ * pantalla la comprime antes de mandarla; `subirImagenBranding` valida tipo y
+ * peso igual.
  */
 export async function uploadPushImage(formData: FormData): Promise<{ url: string } | { error: string }> {
   const g = await requireManage()
   if ('error' in g) return { error: g.error }
-
-  const file = formData.get('file')
-  if (!(file instanceof File) || file.size === 0) return { error: 'No llegó ninguna imagen' }
-  if (file.size > MAX_BYTES) return { error: 'La imagen pesa más de 5 MB. Probá con una más liviana.' }
-  const tipo = (file.type || '').toLowerCase()
-  if (!MIMES_IMAGEN.includes(tipo)) {
-    return { error: tipo.includes('heic') || tipo.includes('heif')
-      ? 'Ese formato (HEIC de iPhone) no se puede subir. Exportala como JPG.'
-      : 'La imagen tiene que ser JPG, PNG o WEBP.' }
-  }
-
-  const supabase = createAdminClient()
-  const ext = tipo.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg'
-  const path = `push/${g.orgId}/${crypto.randomUUID()}.${ext}`
-  const { error: upErr } = await supabase.storage
-    .from('branding')
-    .upload(path, await file.arrayBuffer(), { contentType: tipo, cacheControl: '31536000', upsert: false })
-  if (upErr) {
-    console.error('[uploadPushImage] storage:', upErr.message)
-    return { error: 'No pudimos subir la imagen: ' + upErr.message }
-  }
-  const { data } = supabase.storage.from('branding').getPublicUrl(path)
-  return { url: data.publicUrl }
+  return subirImagenBranding(formData, 'push', g.orgId, 'uploadPushImage')
 }

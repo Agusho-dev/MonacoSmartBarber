@@ -235,8 +235,11 @@ export function PremioEditorSheet({ open, onOpenChange, reward, tiers, services,
           {/* Vista previa + imagen */}
           <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
             <div className="space-y-2">
+              {/* 3:2 como la lámina de `PremioCard` en la app (AspectRatio 1.5,
+                  foto con BoxFit.cover): antes era cuadrada y la foto que se
+                  veía bien acá salía recortada arriba y abajo en el teléfono. */}
               <div
-                className={cn('relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-white/10', !form.image_url && (form.kind === 'merch' ? 'bg-[linear-gradient(135deg,#1f2937,#4b5563)]' : form.kind === 'especial' ? 'bg-[linear-gradient(135deg,#312e81,#6d28d9)]' : 'bg-[linear-gradient(135deg,#27272a,#52525b)]'))}
+                className={cn('relative flex aspect-[3/2] items-center justify-center overflow-hidden rounded-2xl border border-white/10', !form.image_url && (form.kind === 'merch' ? 'bg-[linear-gradient(135deg,#1f2937,#4b5563)]' : form.kind === 'especial' ? 'bg-[linear-gradient(135deg,#312e81,#6d28d9)]' : 'bg-[linear-gradient(135deg,#27272a,#52525b)]'))}
               >
                 {form.image_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -257,7 +260,7 @@ export function PremioEditorSheet({ open, onOpenChange, reward, tiers, services,
                   </Button>
                 )}
               </div>
-              <p className="text-[10px] leading-snug text-muted-foreground"><ImageIcon className="mr-1 inline size-3" />JPG, PNG o WEBP, hasta 5 MB. Sin foto se muestra una lámina de color.</p>
+              <p className="text-[10px] leading-snug text-muted-foreground"><ImageIcon className="mr-1 inline size-3" />JPG, PNG o WEBP, hasta 5 MB. En la app se ve apaisada, con el precio arriba a la izquierda, y en miniatura cuadrada en «Listos para usar»: dejá el producto en el centro. Sin foto se muestra una lámina de color.</p>
             </div>
 
             <div className="space-y-3">
